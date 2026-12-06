@@ -179,7 +179,7 @@
     }
 
     /* Responsive Mobile Behavior */
-    @media (max-width: 768px) {
+    @media (max-width: 768px), (max-height: 500px) {
       .portal-sidebar {
         position: fixed;
         left: 0;
@@ -190,11 +190,229 @@
       .portal-sidebar.open {
         transform: translateX(0);
       }
+      .sidebar-mobile-backdrop {
+        position: fixed;
+        inset: 0;
+        display: none;
+        background: rgba(0, 29, 25, 0.55);
+        z-index: 39;
+      }
+      .sidebar-mobile-backdrop.open {
+        display: block;
+      }
       .sidebar-mobile-toggle {
         display: block;
       }
       .portal-body {
         padding: 14px;
+      }
+    }
+
+    /* Consistent portal typography, spacing, and controls */
+    body {
+      font-size: 15px;
+      line-height: 1.6;
+      background: #f4f7f6;
+    }
+    .portal-sidebar {
+      width: 272px;
+      background: linear-gradient(180deg, #06483f 0%, #003b34 100%);
+      box-shadow: 8px 0 28px rgba(15, 23, 42, 0.08);
+    }
+    .portal-brand {
+      min-height: 76px;
+      padding: 18px 20px;
+      font-size: 16px;
+      letter-spacing: 0.35px;
+    }
+    .portal-nav {
+      gap: 5px;
+      padding: 16px 12px;
+    }
+    .portal-nav li a {
+      min-height: 44px;
+      padding: 10px 13px;
+      border-radius: 8px;
+      font-size: 14px;
+      line-height: 1.35;
+    }
+    .portal-nav li a.active {
+      border-left: 3px solid #f4b740;
+      padding-left: 10px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+    .portal-user {
+      min-height: 78px;
+      padding: 14px 18px;
+      gap: 10px;
+      font-size: 14px;
+    }
+    .portal-content {
+      min-width: 0;
+    }
+    .portal-header {
+      min-height: 68px;
+      padding: 0 clamp(18px, 2.5vw, 34px);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.035);
+    }
+    .portal-header h3 {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+    }
+    .portal-body {
+      padding: clamp(18px, 2.5vw, 36px);
+      font-size: 15px;
+      line-height: 1.6;
+    }
+    .portal-body h1,
+    .portal-body h2 {
+      color: #123b35;
+      font-size: clamp(22px, 2.2vw, 28px);
+      line-height: 1.25;
+      letter-spacing: -0.35px;
+      margin: 0 0 8px;
+    }
+    .portal-body h3 {
+      line-height: 1.35;
+    }
+    .portal-body p {
+      line-height: 1.6;
+    }
+    .portal-body label {
+      display: inline-block;
+      margin-bottom: 3px;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1.4;
+    }
+    .portal-body input,
+    .portal-body select,
+    .portal-body textarea {
+      min-height: 42px;
+      padding: 9px 12px;
+      border-color: #cbd5e1;
+      border-radius: 8px;
+      background: #fff;
+      color: #172b27;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+    .portal-body textarea {
+      min-height: 100px;
+    }
+    .portal-body input:focus,
+    .portal-body select:focus,
+    .portal-body textarea:focus {
+      border-color: #087c68;
+      outline: 3px solid rgba(8, 124, 104, 0.14);
+    }
+    .portal-body button {
+      min-height: 40px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .portal-body button:focus-visible,
+    .sidebar-mobile-toggle:focus-visible,
+    .portal-nav a:focus-visible {
+      outline: 3px solid #f4b740;
+      outline-offset: 2px;
+    }
+    .portal-body .btn-sm {
+      min-height: 32px;
+      padding: 5px 9px;
+      font-size: 12px;
+    }
+    .portal-body .table-wrapper {
+      margin-top: 16px;
+      border-color: #dce5e1;
+      border-radius: 10px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.035);
+    }
+    .portal-body table {
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .portal-body th {
+      padding: 12px 14px;
+      color: #334b45;
+      font-size: 12px;
+      letter-spacing: 0.25px;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .portal-body td {
+      padding: 11px 14px;
+      vertical-align: middle;
+    }
+    .portal-body .stat-card {
+      border-color: #e0e8e4;
+      border-radius: 10px;
+      box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
+    }
+    .modal {
+      border-radius: 14px;
+      padding: 28px;
+    }
+    .modal h3,
+    .modal h2 {
+      line-height: 1.35;
+    }
+
+    @media (max-width: 768px), (max-height: 500px) {
+      .portal-sidebar {
+        width: min(300px, 86vw);
+        box-shadow: 14px 0 36px rgba(0, 0, 0, 0.2);
+      }
+      .portal-brand {
+        min-height: 68px;
+        padding: 14px 18px;
+      }
+      .portal-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: 14px 12px;
+        overflow-x: visible;
+      }
+      .portal-nav li {
+        width: 100%;
+      }
+      .portal-nav li a {
+        white-space: normal;
+      }
+      .portal-header {
+        min-height: 60px;
+        padding: 8px 16px;
+      }
+      .portal-header h3 {
+        font-size: 18px;
+      }
+      .sidebar-mobile-toggle {
+        width: 42px;
+        height: 42px;
+        border-radius: 8px;
+        background: #edf6f0;
+      }
+      .portal-body {
+        padding: 20px 16px;
+      }
+      .modal {
+        padding: 22px 18px;
+      }
+    }
+    @media (max-width: 420px) {
+      .portal-body {
+        padding: 16px 12px;
+      }
+      .portal-body h1,
+      .portal-body h2 {
+        font-size: 22px;
+      }
+      .portal-body .table-wrapper {
+        margin-inline: -2px;
       }
     }
   </style>
@@ -220,12 +438,13 @@
         <button id="logout-btn" class="btn-danger btn-sm" style="padding:4px 8px;font-size:11px;border-radius:4px;border:none;cursor:pointer;">Exit</button>
       </div>
     </aside>
+    <div class="sidebar-mobile-backdrop" id="sidebar-mobile-backdrop"></div>
 
     <!-- Main Content Area -->
     <main class="portal-content">
       <header class="portal-header">
         <div style="display:flex; align-items:center; gap:12px;">
-          <button class="sidebar-mobile-toggle" id="sidebar-toggle-btn">☰</button>
+          <button class="sidebar-mobile-toggle" id="sidebar-toggle-btn" aria-controls="portal-sidebar" aria-expanded="false" aria-label="Open navigation menu">☰</button>
           <h3 id="current-module-title">Dashboard</h3>
         </div>
       </header>
@@ -260,7 +479,7 @@
     import { StudentsModule } from "./js/modules/students.js";
     import { SiblingsModule } from "./js/modules/siblings.js";
     import { ExamsModule } from "./js/modules/exams.js";
-    import { MarkEntryModule } from "./js/modules/entry.js";
+    import { MarkEntryModule } from "./js/modules/markentry.js";
     import { ConsolidatedResultsModule } from "./js/modules/results.js";
     import { AttendanceModule } from "./js/modules/attendance.js";
     import { PromotionModule } from "./js/modules/promotion.js";
@@ -283,10 +502,27 @@
 
     // Mobile sidebar toggle
     const sidebarEl = document.getElementById("portal-sidebar");
-    const toggleBtn = document.getElementById("sidebar-mobile-toggle");
+    const toggleBtn = document.getElementById("sidebar-toggle-btn");
+    const sidebarBackdrop = document.getElementById("sidebar-mobile-backdrop");
+    const closeSidebar = () => {
+      sidebarEl.classList.remove("open");
+      sidebarBackdrop.classList.remove("open");
+      toggleBtn.setAttribute("aria-expanded", "false");
+      toggleBtn.setAttribute("aria-label", "Open navigation menu");
+    };
+    const toggleSidebar = () => {
+      const isOpen = sidebarEl.classList.toggle("open");
+      sidebarBackdrop.classList.toggle("open", isOpen);
+      toggleBtn.setAttribute("aria-expanded", String(isOpen));
+      toggleBtn.setAttribute("aria-label", isOpen ? "Close navigation menu" : "Open navigation menu");
+    };
     if (toggleBtn) {
-      toggleBtn.onclick = () => sidebarEl.classList.toggle("open");
+      toggleBtn.onclick = toggleSidebar;
     }
+    sidebarBackdrop.onclick = closeSidebar;
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeSidebar();
+    });
 
     // Validate active session
     const user = getSessionUser();
@@ -371,7 +607,7 @@
       mainView.innerHTML = "<p style='color:var(--muted);'>Loading module view...</p>";
       
       // Close mobile sidebar on selection
-      sidebarEl.classList.remove("open");
+      closeSidebar();
 
       mod.render(mainView, user);
     }
