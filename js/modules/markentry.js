@@ -308,7 +308,10 @@ export const MarkEntryModule = {
                 <button type="button" class="btn-secondary btn-sm roster-tab-btn" data-tab="attendance">📋 Attendance</button>
               </div>
             ` : `
-              <div><strong>Max:</strong> ${totalSubjectMax} \vert{} <strong>Pass:</strong>${totalSubjectPass}</div>
+              <div>
+              <button type="button" class="btn-secondary btn-sm roster-tab-btn" data-tab="attendance">📋 Attendance</button>
+              <strong>Max:</strong> ${totalSubjectMax} <strong>Pass:</strong>${totalSubjectPass}
+              </div>
             `}
           </div>
         </div>
@@ -373,8 +376,7 @@ export const MarkEntryModule = {
         </div>
 
         <!-- ATTENDANCE PANEL -->
-        ${isAdmin ? `
-          <div id="panel-attendance-entry" class="roster-panel" style="display:none;">
+        <div id="panel-attendance-entry" class="roster-panel" style="display:none;">
             <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:12px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
               <div>
                 <strong style="color:#1e40af;">Attendance Entry for ${selectedExam.name}</strong>
@@ -382,13 +384,15 @@ export const MarkEntryModule = {
                   Stored as <code>att_${examId}: { present, total }</code>.
                 </p>
               </div>
-              <div style="display:flex; gap:8px;">
-                <button type="button" class="btn-secondary btn-sm" id="download-att-template-btn">📥 Attendance CSV Template</button>
-                <label class="btn-secondary btn-sm" style="margin:0; cursor:pointer;">
-                  📤 Upload Attendance CSV
-                  <input type="file" id="att-csv-file-input" accept=".csv,text/csv" style="display:none;" />
-                </label>
-              </div>
+              ${isAdmin ? `
+                <div style="display:flex; gap:8px;">
+                  <button type="button" class="btn-secondary btn-sm" id="download-att-template-btn">📥 Attendance CSV Template</button>
+                  <label class="btn-secondary btn-sm" style="margin:0; cursor:pointer;">
+                    📤 Upload Attendance CSV
+                    <input type="file" id="att-csv-file-input" accept=".csv,text/csv" style="display:none;" />
+                  </label>
+                </div>
+              ` : ''}
             </div>
 
             <div style="background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:8px 12px; margin-bottom:12px; display:flex; align-items:center; gap:10px;">
@@ -447,7 +451,6 @@ export const MarkEntryModule = {
               <button class="btn-primary" id="save-attendance-btn">💾 Save Exam Attendance Records</button>
             </div>
           </div>
-        ` : ''}
       `;
 
       // Live computation with mode-based threshold evaluation
@@ -613,8 +616,7 @@ export const MarkEntryModule = {
         };
       }
 
-      // Admin Attendance logic
-      if (isAdmin) {
+      // Attendance entry is available to admins and staff for their permitted classrooms.
         sheetArea.querySelectorAll(".roster-tab-btn").forEach(btn => {
           btn.onclick = () => {
             const tab = btn.dataset.tab;
@@ -721,6 +723,7 @@ export const MarkEntryModule = {
           }
         };
 
+        if (isAdmin) {
         sheetArea.querySelector("#download-att-template-btn").onclick = () => {
           const headers = ["admissionNo", "studentName", "presentDays", "totalDays"];
           const escapeCSV = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
