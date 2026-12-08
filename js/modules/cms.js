@@ -21,7 +21,6 @@ export const CMSModule = {
     };
 
     container.innerHTML = `
-      <h2>Website Content Management</h2>
       <p style="color:var(--text-muted);font-size:13px;margin-bottom:16px;">Live update text and statistics shown on the public landing page.</p>
 
       <div class="stat-card" style="max-width:650px;">

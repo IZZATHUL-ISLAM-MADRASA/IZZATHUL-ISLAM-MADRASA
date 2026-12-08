@@ -23,7 +23,6 @@ export const SiblingsModule = {
     container.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <div>
-          <h2>Sibling Families & Management</h2>
           <p style="color:var(--text-muted);font-size:13px;">Students grouped by shared parent mobile login.</p>
         </div>
         <button class="btn-primary" id="link-sib-btn">+ Link Sibling</button>

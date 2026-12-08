@@ -101,18 +101,9 @@ export const ConsolidatedResultsModule = {
         .rank-normal { background: #f8fafc; color: #64748b; }
       </style>
 
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-        <div>
-          <h2 style="margin:0;">Class-Wise Results &amp; Ranking Ledger</h2>
-          <p style="color:var(--muted); font-size:13px; margin:2px 0 0 0;">
-            ${isAdmin ? 'Consolidated student marks, merit ranks, and classroom analytics across all batches.' : `Showing results for your assigned classrooms.`}
-          </p>
-        </div>
-        <div style="display:flex; gap:8px;">
-          <button class="btn-secondary btn-sm" id="export-excel-btn" disabled>📥 Export Excel (.csv)</button>
-          <button class="btn-primary btn-sm" id="print-ledger-btn" disabled>📄 Generate PDF / Print</button>
-        </div>
-      </div>
+      <p style="color:var(--muted); font-size:13px; margin:2px 0 14px;">
+        ${isAdmin ? 'Consolidated student marks, merit ranks, and classroom analytics across all batches.' : `Showing results for your assigned classrooms.`}
+      </p>
 
       <!-- Filters Row -->
       <div style="background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:16px; margin-bottom:16px;">
@@ -145,8 +136,6 @@ export const ConsolidatedResultsModule = {
     const crmSelect = container.querySelector("#con-crm");
     const loadBtn = container.querySelector("#load-analytics-btn");
     const analyticsArea = container.querySelector("#results-analytics-area");
-    const excelBtn = container.querySelector("#export-excel-btn");
-    const printBtn = container.querySelector("#print-ledger-btn");
 
     let activeLedgerData = null;
 
@@ -160,8 +149,6 @@ export const ConsolidatedResultsModule = {
       if (!crmId) return;
 
       analyticsArea.innerHTML = `<p style="text-align:center; padding:30px; color:var(--muted);">Consolidating student performance records...</p>`;
-      excelBtn.disabled = true;
-      printBtn.disabled = true;
 
       try {
         // Fetch students & results in parallel[cite: 7]
@@ -308,11 +295,12 @@ export const ConsolidatedResultsModule = {
           stats: { totalEnrolled, totalAppeared, totalPassed, totalFailed, totalAbsent, passPercentage, classAverage, classTopper, gradeCounts }
         };
 
-        excelBtn.disabled = false;
-        printBtn.disabled = false;
-
         // Render Analytics Overview & Consolidated Table
         analyticsArea.innerHTML = `
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+            <button type="button" class="btn-secondary btn-sm" data-results-action="export">📥 Export Excel (.csv)</button>
+            <button type="button" class="btn-primary btn-sm" data-results-action="print">📄 Generate PDF / Print</button>
+          </div>
           <!-- Analytics KPI Counters -->
           <div class="analytics-grid">
             <div class="analytics-card">
@@ -430,7 +418,7 @@ export const ConsolidatedResultsModule = {
     };
 
     // Excel / CSV Export
-    excelBtn.onclick = () => {
+    const exportLedger = () => {
       if (!activeLedgerData) return;
       const { crmName, examName, subjectList, ledger } = activeLedgerData;
 
@@ -474,7 +462,7 @@ export const ConsolidatedResultsModule = {
     };
 
     // Dedicated A4 Landscape Print Window Generator
-    printBtn.onclick = () => {
+    const printLedger = () => {
       if (!activeLedgerData) return;
       const { crmName, examName, crmMode, subjectList, ledger, stats } = activeLedgerData;
 
@@ -651,5 +639,13 @@ export const ConsolidatedResultsModule = {
       `);
       printWin.document.close();
     };
+
+    analyticsArea.addEventListener("click", event => {
+      const button = event.target.closest("[data-results-action]");
+      if (!button) return;
+
+      if (button.dataset.resultsAction === "export") exportLedger();
+      if (button.dataset.resultsAction === "print") printLedger();
+    });
   }
 };

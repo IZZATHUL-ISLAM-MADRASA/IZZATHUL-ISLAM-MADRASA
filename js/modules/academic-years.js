@@ -14,7 +14,6 @@ export const AcademicYearsModule = {
     container.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <div>
-          <h2>Academic Year Management</h2>
           <p style="color:var(--text-muted);font-size:13px;">Manage current and previous operational academic terms.</p>
         </div>
         <button class="btn-primary" id="add-ay-btn">➕ Create Academic Year</button>

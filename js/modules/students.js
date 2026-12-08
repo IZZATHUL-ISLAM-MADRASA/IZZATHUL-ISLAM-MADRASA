@@ -50,54 +50,121 @@ export const StudentsModule = {
     const currentUser = user || (typeof getSessionUser === "function" ? getSessionUser() : JSON.parse(sessionStorage.getItem("izzath_user") || "null"));
     const isStaff = currentUser?.role === "staff";
 
+    if (!document.getElementById("students-directory-responsive-styles")) {
+      const style = document.createElement("style");
+      style.id = "students-directory-responsive-styles";
+      style.textContent = `
+        .students-page-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; }
+        .students-action-row { display:flex; flex-wrap:nowrap; align-items:center; gap:7px; padding:2px 0 6px; }
+        .students-icon-button,
+        .students-import-menu > summary {
+          width:38px;
+          min-width:38px;
+          height:38px;
+          display:inline-flex;
+          align-items:center;
+          justify-content:center;
+          padding:0;
+          border-radius:8px;
+          cursor:pointer;
+          font-size:16px;
+          list-style:none;
+        }
+        .students-import-menu { position:relative; }
+        .students-import-menu > summary::-webkit-details-marker { display:none; }
+        .students-import-options {
+          display:none;
+          position:absolute;
+          top:calc(100% + 5px);
+          right:0;
+          z-index:50;
+          min-width:175px;
+          padding:6px;
+          background:#fff;
+          border:1px solid #dbe4e0;
+          border-radius:8px;
+          box-shadow:0 8px 20px rgba(15,23,42,.16);
+        }
+        .students-import-menu[open] .students-import-options { display:grid; gap:4px; }
+        .students-import-options button { width:100%; text-align:left; }
+        .students-search-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end; }
+        .students-search-actions { display:flex; gap:6px; }
+        .students-filter-controls { display:grid; grid-template-columns:minmax(160px,.7fr) minmax(300px,1.3fr); gap:10px; margin-top:10px; }
+        .students-class-gender-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+        .students-table { min-width:760px; }
+        @media (max-width: 600px) {
+          .students-page-heading p { font-size:8px !important; }
+          .students-action-row { gap:6px; }
+          .students-icon-button,
+          .students-import-menu > summary { width:36px; min-width:36px; height:36px; font-size:15px; }
+          .students-search-row { grid-template-columns:minmax(0,1fr) auto; }
+          .students-filter-controls { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+          .students-class-gender-row { display:contents; }
+          .students-directory label { font-size:8px !important; }
+          .students-directory input,
+          .students-directory select { min-height:34px !important; padding:5px 7px !important; font-size:10px !important; }
+          .students-table { font-size:8px !important; }
+          .students-table th,
+          .students-table td { padding:4px 5px !important; font-size:8px !important; }
+          .students-table .badge { padding:2px 5px; font-size:8px; }
+        }
+      `;
+      document.head.appendChild(style);
+    }
+
     const activeYear = await getActiveAcademicYear();
 
-    const [sSnap, cSnap, fSnap, clSnap, dSnap, csSnap] = await Promise.all([
+    const [sSnap, cSnap, fSnap, clSnap, dSnap] = await Promise.all([
       getCachedDocs(collection(db, "students"), "students"),
       getCachedDocs(collection(db, "classrooms"), "classrooms"),
       getCachedDocs(collection(db, "custom_reg_fields"), "custom_reg_fields"),
       getCachedDocs(collection(db, "classes"), "classes"),
-      getCachedDocs(collection(db, "divisions"), "divisions"),
-      getCachedDocs(collection(db, "classroom_subjects"), "classroom_subjects").catch(() => getDocs(collection(db, "classroom_subjects")))
+      getCachedDocs(collection(db, "divisions"), "divisions")
     ]);
 
     const allClassrooms = cSnap.docs.map(d => ({ id: d.id, ...d.data() }));
     const customFields = fSnap.docs.map(d => ({ id: d.id, ...d.data() }));
     const allClasses = clSnap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (a.order || 0) - (b.order || 0));
     const divisions = dSnap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (a.code || "").localeCompare(b.code || ""));
-    const classroomSubjects = csSnap.docs ? csSnap.docs.map(d => ({ id: d.id, ...d.data() })) : [];
+    const userIds = new Set([currentUser?.id, currentUser?.uid].filter(Boolean).map(value => String(value).trim().toLowerCase()));
+    const userNames = new Set([currentUser?.username, currentUser?.name].filter(Boolean).map(value => String(value).trim().toLowerCase()));
+    const matchesClassTeacher = teacher => {
+      if (!teacher) return false;
+      if (typeof teacher !== "object") {
+        const key = String(teacher).trim().toLowerCase();
+        return userIds.has(key) || userNames.has(key);
+      }
 
+      const teacherIds = [teacher.id, teacher.uid, teacher.userId, teacher.teacherId, teacher.teacherUid, teacher.staffId]
+        .filter(Boolean)
+        .map(value => String(value).trim().toLowerCase());
+      if (teacherIds.length && userIds.size) return teacherIds.some(id => userIds.has(id));
+
+      const teacherNames = [teacher.username, teacher.name]
+        .filter(Boolean)
+        .map(value => String(value).trim().toLowerCase());
+      return teacherNames.some(name => userNames.has(name));
+    };
     const isClassInCharge = (crm) => {
       if (!isStaff) return true;
-      if (crm.classTeachers && Array.isArray(crm.classTeachers)) {
-        return crm.classTeachers.some(t => t.id === currentUser?.id || t.name === currentUser?.name || t.name === currentUser?.username);
-      }
-      return crm.classTeacherId === currentUser?.id || crm.classTeacherName === currentUser?.name;
+      return (Array.isArray(crm.classTeachers) ? crm.classTeachers : []).some(matchesClassTeacher) ||
+        [crm.classTeacherId, crm.classTeacherUid].some(value => value && userIds.has(String(value).trim().toLowerCase())) ||
+        (crm.classTeacherName && userNames.has(String(crm.classTeacherName).trim().toLowerCase()));
     };
 
     const classChargeClassroomIds = new Set(
       allClassrooms.filter(isClassInCharge).map(c => c.id)
     );
 
-    const taughtClassroomIds = new Set();
-    if (isStaff) {
-      classChargeClassroomIds.forEach(id => taughtClassroomIds.add(id));
-      classroomSubjects.forEach(cs => {
-        if (cs.teacherId === currentUser?.id || cs.teacherName === currentUser?.name || cs.teacherName === currentUser?.username) {
-          if (cs.classroomId) taughtClassroomIds.add(cs.classroomId);
-        }
-      });
-    }
-
     const rawStudents = sSnap.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a,b) => parseInt(a.admissionNo || 0, 10) - parseInt(b.admissionNo || 0, 10));
 
     const allStudents = isStaff 
-      ? rawStudents.filter(st => taughtClassroomIds.has(st.classroomId))
+      ? rawStudents.filter(st => classChargeClassroomIds.has(st.classroomId))
       : rawStudents;
 
     const classrooms = isStaff
-      ? allClassrooms.filter(c => taughtClassroomIds.has(c.id))
+      ? allClassrooms.filter(c => classChargeClassroomIds.has(c.id))
       : allClassrooms;
 
     const classes = isStaff
@@ -107,54 +174,76 @@ export const StudentsModule = {
     let filteredStudents = [...allStudents];
 
     container.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+      <div class="students-directory">
+      <div class="students-page-heading">
         <div>
-          <h2>Students Directory ${isStaff ? '<span style="font-size:14px; font-weight:normal; color:#065f46;">(My Classes)</span>' : ''}</h2>
-          <p style="color:var(--text-muted);font-size:13px;">Year: <strong>${activeYear ? activeYear.name : 'None Selected'}</strong> | Total: <strong id="total-count-lbl">${allStudents.length}</strong> Students</p>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="btn-secondary" id="analytics-btn" title="View Detailed Breakdown">📊 Detailed Analytics</button>
-          <button class="btn-secondary" id="export-excel-btn">📥 Export Excel</button>
-          <button class="btn-secondary" id="download-student-template-btn">📄 Excel Template</button>
-          <button class="btn-secondary" id="export-pdf-btn">🖨️ PDF Register</button>
-          ${!isStaff ? `<button class="btn-secondary" id="bulk-upload-btn">📤 Bulk Upload</button>` : ''}
-          ${!isStaff ? `<button class="btn-primary" id="add-student-btn">➕ Register Student</button>` : ''}
+          <p style="color:var(--text-muted);font-size:13px; margin:0;">
+            Year: <strong>${activeYear ? activeYear.name : 'None Selected'}</strong> |
+            Total: <strong id="total-count-lbl">${allStudents.length}</strong> Students
+            ${isStaff ? '<span style="color:#065f46; font-weight:600;"> · My Class-Charge Class</span>' : ''}
+          </p>
         </div>
       </div>
 
-      <!-- Cascading Filter Toolbar -->
-      <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin:16px 0; display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; align-items:center;">
-        <div>
-          <label style="font-size:11px; font-weight:600; color:var(--text-muted);">Search</label>
-          <input type="text" id="st-search-input" placeholder="Name, Adm No, Mobile..." style="margin-top:2px;" />
+      
+
+      <!-- Search and filters -->
+      <div class="students-filter-card">
+        
+
+        <div class="students-filter-controls">
+          <div>
+            <label style="font-size:11px; font-weight:600; color:var(--text-muted);">Learning Mode</label>
+            <select id="st-mode-filter" style="margin-top:2px;">
+              <option value="all">All Modes</option>
+              <option value="offline">Offline Only</option>
+              <option value="online">Online Only</option>
+            </select>
+          </div>
+          <div class="students-class-gender-row">
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-muted);">Class</label>
+              <select id="st-class-filter" style="margin-top:2px;">
+                <option value="all">All Classes</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-muted);">Gender</label>
+              <select id="st-gender-filter" style="margin-top:2px;">
+                <option value="all">All Genders</option>
+                <option value="male">Boys (Male)</option>
+                <option value="female">Girls (Female)</option>
+              </select>
+            </div>
+          </div>
         </div>
-        <div>
-          <label style="font-size:11px; font-weight:600; color:var(--text-muted);">Learning Mode</label>
-          <select id="st-mode-filter" style="margin-top:2px;">
-            <option value="all">All Modes</option>
-            <option value="offline">Offline Only</option>
-            <option value="online">Online Only</option>
-          </select>
-        </div>
-        <div>
-          <label style="font-size:11px; font-weight:600; color:var(--text-muted);">Class</label>
-          <select id="st-class-filter" style="margin-top:2px;">
-            <option value="all">All Classes</option>
-          </select>
-        </div>
-        <div>
-          <label style="font-size:11px; font-weight:600; color:var(--text-muted);">Gender</label>
-          <select id="st-gender-filter" style="margin-top:2px;">
-            <option value="all">All Genders</option>
-            <option value="male">Boys (Male)</option>
-            <option value="female">Girls (Female)</option>
-          </select>
-        </div>
+        <div class="students-search-row">
+          <div>
+            <label style="font-size:11px; font-weight:600; color:var(--text-muted);">Search students</label>
+            <input type="text" id="st-search-input" placeholder="Name, Adm No, Mobile..." style="margin-top:2px;" />
+          </div>
+          <div class="students-search-actions">
+            <button class="btn-secondary students-icon-button" id="analytics-btn" type="button" title="Detailed analytics" aria-label="Detailed analytics">📈</button>
+            <button class="btn-secondary students-icon-button" id="export-pdf-btn" type="button" title="Print PDF register" aria-label="Print PDF register">🖨️</button>
+          <button class="btn-secondary students-icon-button" id="export-excel-btn" type="button" title="Export Excel" aria-label="Export Excel">📊</button>
+        <details class="students-import-menu">
+          <summary class="btn-secondary" title="Student template${!isStaff ? ' or upload' : ''}" aria-label="Student template${!isStaff ? ' or upload' : ''}">📥</summary>
+          <div class="students-import-options">
+            <button class="btn-secondary btn-sm" id="download-student-template-btn" type="button">📄 Download template</button>
+            ${!isStaff ? `
+              <button class="btn-secondary btn-sm" id="bulk-upload-btn" type="button">⬆ Upload students</button>
+            ` : ''}
+          </div>
+        </details>
+        ${!isStaff ? `
+          <button class="btn-primary students-icon-button" id="add-student-btn" type="button" title="Register student" aria-label="Register student">➕</button>
+        ` : ''}
+      </div>
       </div>
 
       <!-- Students Table -->
       <div class="table-wrapper">
-        <table id="students-table">
+        <table id="students-table" class="students-table">
           <thead>
             <tr>
               <th>Adm No</th>
@@ -169,6 +258,7 @@ export const StudentsModule = {
           </thead>
           <tbody id="students-table-body"></tbody>
         </table>
+      </div>
       </div>
     `;
 
@@ -315,30 +405,35 @@ export const StudentsModule = {
       XLSX.writeFile(workbook, filename);
     };
 
-    container.querySelector("#download-student-template-btn").onclick = async () => {
-      const template = [{
-        admissionNo: "1001",
-        name: "Aisha Maryam",
-        gender: "Female",
-        dob: "2015-05-12",
-        class: classes[0]?.name || "Class 1",
-        division: divisions[0]?.code || "A",
-        mode: classes[0]?.mode || "offline",
-        guardianName: "Muhammad",
-        parentPhone: "9876543210",
-        whatsappNumber: "9876543210"
-      }];
-      await saveWorkbook({
-        "Students": template,
-        ...getLookupSheets()
-      }, "Student_Import_Template.xlsx");
-      UI.toast("Student template downloaded!");
-    };
+    const downloadTemplateButton = container.querySelector("#download-student-template-btn");
+    if (downloadTemplateButton) {
+      downloadTemplateButton.onclick = async () => {
+        container.querySelector(".students-import-menu").open = false;
+        const template = [{
+          admissionNo: "1001",
+          name: "Aisha Maryam",
+          gender: "Female",
+          dob: "2015-05-12",
+          class: classes[0]?.name || "Class 1",
+          division: divisions[0]?.code || "A",
+          mode: classes[0]?.mode || "offline",
+          guardianName: "Muhammad",
+          parentPhone: "9876543210",
+          whatsappNumber: "9876543210"
+        }];
+        await saveWorkbook({
+          "Students": template,
+          ...getLookupSheets()
+        }, "Student_Import_Template.xlsx");
+        UI.toast("Student template downloaded!");
+      };
+    }
 
     // Bulk Upload
     const bulkUploadBtn = container.querySelector("#bulk-upload-btn");
     if (bulkUploadBtn) {
       bulkUploadBtn.onclick = () => {
+        container.querySelector(".students-import-menu").open = false;
         UI.showModal("Bulk Student Upload", `
           <p style="font-size:13px; color:var(--text-muted); margin-bottom:12px;">
             Upload <code>.xlsx</code> or <code>.csv</code>. The class, division, and mode must match an existing classroom exactly.

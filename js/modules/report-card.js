@@ -163,10 +163,9 @@ export const ReportCardModule = {
 
     container.innerHTML = `
       <div class="no-print">
-        <h2>Report Card Print Center</h2>
         <p style="color:var(--text-muted);font-size:13px;">Generate and print comprehensive multi-subject report cards.</p>
 
-        <div style="display:flex; gap:12px; margin: 16px 0; align-items:flex-end; flex-wrap:wrap;">
+        <div class="report-card-select-row" style="display:flex; gap:12px; margin: 16px 0; align-items:flex-end; flex-wrap:wrap;">
           <div style="flex:1; min-width:200px;">
             <label>Select Examination</label>
             <select id="rc-exam">
@@ -194,11 +193,21 @@ export const ReportCardModule = {
             <select id="rc-student"></select>
           </div>
           <button class="btn-primary" id="generate-rc-btn">Load Report Card</button>
-          <button class="btn-secondary" onclick="window.print()">🖨️ Print Card</button>
         </div>
       </div>
 
       <div id="report-card-view-target"></div>
+      <style>
+        @media (max-width: 600px) {
+          .report-card-select-row {
+            display: grid !important;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+            gap: 8px !important;
+          }
+          .report-card-select-row > div { min-width: 0 !important; }
+          .report-card-select-row > button { grid-column: 1 / -1; }
+        }
+      </style>
     `;
 
     const modeSelect = container.querySelector("#rc-mode");
@@ -290,7 +299,13 @@ export const ReportCardModule = {
 
       const resultRecord = rSnap.empty ? {} : rSnap.docs[0].data();
       const subjectResults = getSubjectResults(resultRecord, exam);
-      target.innerHTML = await this.generateHtml(student, exam, subjectResults, resultRecord);
+      target.innerHTML = `
+        <div class="no-print" style="display:flex; justify-content:flex-end; margin-bottom:10px;">
+          <button type="button" class="btn-secondary" id="print-loaded-report-card-btn">🖨️ Print Card</button>
+        </div>
+        ${await this.generateHtml(student, exam, subjectResults, resultRecord)}
+      `;
+      target.querySelector("#print-loaded-report-card-btn").onclick = () => window.print();
     };
   },
 

@@ -69,7 +69,6 @@ export const AttendanceModule = {
 
     // 5. Build HTML Markup
     container.innerHTML = `
-      <h2>Attendance Register & Reports</h2>
       <div class="att-tabs no-print">
         <button class="att-tab-btn active" data-tab="mark">✍️ Mark Attendance</button>
         <button class="att-tab-btn" data-tab="monthly-reg">📋 Monthly Register (Day-by-Day)</button>

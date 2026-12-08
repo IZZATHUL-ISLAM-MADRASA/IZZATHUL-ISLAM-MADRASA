@@ -19,8 +19,6 @@ export const SettingsModule = {
     const fields = fSnap.docs.map(d => ({ id: d.id, ...d.data() }));
 
     container.innerHTML = `
-      <h2>Global Settings & Configurations</h2>
-
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:24px; margin-top:16px;">
         
         <!-- Registration Custom Fields Column -->

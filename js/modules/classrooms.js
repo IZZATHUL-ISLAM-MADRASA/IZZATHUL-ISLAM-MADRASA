@@ -26,7 +26,6 @@ export const ClassroomsModule = {
     container.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <div>
-          <h2>Classrooms & Teacher Master</h2>
           <p style="color:var(--text-muted);font-size:13px;">Classrooms bind one Class (inheriting its Mode) with a Division and Assigned Teachers.</p>
         </div>
         <button class="btn-primary" id="add-crm-btn">➕ Create Classroom</button>

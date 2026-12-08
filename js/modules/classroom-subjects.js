@@ -30,7 +30,6 @@ export const ClassroomSubjectsModule = {
     container.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <div>
-          <h2>Classroom Subject Allocations</h2>
           <p style="color:var(--text-muted);font-size:13px;">Assign subjects taught in each classroom and allocate dedicated Ustadhs.</p>
         </div>
         <button class="btn-primary" id="add-crm-sub-btn">➕ Assign Subjects to Classroom</button>

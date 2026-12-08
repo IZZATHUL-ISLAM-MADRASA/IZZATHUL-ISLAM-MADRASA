@@ -65,7 +65,6 @@ export const SubjectsModule = {
     container.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <div>
-          <h2>Subjects Master</h2>
           <p style="color:var(--text-muted);font-size:13px;">Subject codes auto-increment (<code>S01</code>, <code>S02</code>) for human readability.</p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">

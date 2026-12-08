@@ -44,6 +44,27 @@ function getClassroomRoster(students, classroomId) {
     .sort((a, b) => parseInt(a.admissionNo || 0, 10) - parseInt(b.admissionNo || 0, 10));
 }
 
+function isClassInCharge(classroom, user) {
+  if (!classroom || !user) return false;
+
+  const identities = new Set(
+    [user.id, user.uid, user.username, user.name]
+      .filter(Boolean)
+      .map(value => String(value).trim().toLowerCase())
+  );
+  const matchesTeacher = teacher => {
+    if (!teacher) return false;
+    const values = typeof teacher === "object"
+      ? [teacher.id, teacher.uid, teacher.userId, teacher.teacherId, teacher.teacherUid, teacher.staffId, teacher.username, teacher.name]
+      : [teacher];
+    return values.filter(Boolean)
+      .some(value => identities.has(String(value).trim().toLowerCase()));
+  };
+
+  return (Array.isArray(classroom.classTeachers) ? classroom.classTeachers : []).some(matchesTeacher) ||
+    [classroom.classTeacherId, classroom.classTeacherUid, classroom.classTeacherName].some(matchesTeacher);
+}
+
 // Helper to determine exact pass mark and max for a given mode (online / offline)
 function resolveModeThresholds(natureObj, mode) {
   const isOnline = mode === "online";
@@ -71,6 +92,37 @@ export const MarkEntryModule = {
 
   async render(container, user) {
     const isAdmin = user.role === "admin";
+
+    if (!document.getElementById("mark-entry-responsive-styles")) {
+      const style = document.createElement("style");
+      style.id = "mark-entry-responsive-styles";
+      style.textContent = `
+        .mark-entry-mode-tabs {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+          border-bottom: 1px solid #e2e8f0;
+          margin-bottom: 14px;
+          padding-bottom: 10px;
+        }
+        .mark-entry-mode-tabs button { min-height: 40px; }
+        .mark-entry-page-header { margin-bottom: 12px; }
+        .mark-entry-filter-card { background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:16px; margin:12px 0; }
+        .mark-entry-filter-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; align-items:flex-end; }
+        .mark-entry-roster-header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+        .mark-entry-roster-actions { display:flex; gap:8px; }
+        @media (max-width: 600px) {
+          .mark-entry-filter-card { padding:12px; }
+          .mark-entry-filter-grid { grid-template-columns:repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap:10px; }
+          .mark-entry-filter-grid > div { min-width:0; }
+          .mark-entry-mode-tabs button { padding:8px 6px; font-size:12px; }
+          .mark-entry-roster-header { align-items:flex-start; }
+          .mark-entry-roster-actions { width:100%; }
+          .mark-entry-roster-actions button { width:100%; }
+        }
+      `;
+      document.head.appendChild(style);
+    }
 
     const [eSnap, cSnap, clSnap, csSnap] = await Promise.all([
       getCachedDocs(collection(db, "exams"), "exams"),
@@ -101,21 +153,19 @@ export const MarkEntryModule = {
     }
 
     container.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-        <div>
-          <h2>Marks &amp; Exam Attendance Master</h2>
-          <p style="color:var(--text-muted);font-size:13px;">
-            ${isAdmin ? 'Enter marks and track exam attendance. Mode-specific passing rules (Online vs Offline) apply automatically.' : `Logged in as Ustadh: <strong>${user.name || user.username}</strong>. Showing your assigned subjects.`}
-          </p>
-        </div>
-        <div style="display:flex; gap:8px;">
-          <button class="btn-secondary" id="bulk-excel-btn">📊 Excel Bulk Marks</button>
-        </div>
+      <div class="mark-entry-page-header">
+        <p style="color:var(--text-muted);font-size:13px;">
+          ${isAdmin ? 'Enter marks and track exam attendance. Mode-specific passing rules (Online vs Offline) apply automatically.' : `Logged in as Ustadh: <strong>${user.name || user.username}</strong>. Showing your assigned subjects.`}
+        </p>
       </div>
 
       <!-- Filter Controls -->
-      <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:16px; margin:16px 0;">
-        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:12px; align-items:flex-end;">
+      <div class="mark-entry-filter-card">
+        <div class="mark-entry-mode-tabs">
+          <button type="button" class="btn-primary entry-mode-tab" data-mode="marks">✍️ Marks Entry</button>
+          <button type="button" class="btn-secondary entry-mode-tab" data-mode="attendance">📋 Exam Attendance</button>
+        </div>
+        <div class="mark-entry-filter-grid">
           <div>
             <label style="font-size:12px; font-weight:600;">1. Examination</label>
             <select id="res-exam">
@@ -141,12 +191,12 @@ export const MarkEntryModule = {
             <select id="res-crm"></select>
           </div>
 
-          <div>
+          <div id="subject-filter-wrap">
             <label style="font-size:12px; font-weight:600;">5. Subject</label>
             <select id="res-sub"></select>
           </div>
 
-          <div>
+          <div id="nature-filter-wrap">
             <label style="font-size:12px; font-weight:600;">6. Evaluation Nature</label>
             <select id="res-nature-filter">
               <option value="all">All Natures (Full Mark)</option>
@@ -168,20 +218,36 @@ export const MarkEntryModule = {
     const crmSelect = container.querySelector("#res-crm");
     const subSelect = container.querySelector("#res-sub");
     const natureSelect = container.querySelector("#res-nature-filter");
+    const subjectFilterWrap = container.querySelector("#subject-filter-wrap");
+    const natureFilterWrap = container.querySelector("#nature-filter-wrap");
+    let entryType = "marks";
+    const clearLoadedRoster = () => {
+      container.querySelector("#marks-sheet-area").innerHTML = "";
+    };
 
     const syncClasses = () => {
       const mode = modeSelect.value;
-      const relevantClasses = classes.filter(c => (c.mode || "offline") === mode);
+      const availableClassrooms = classrooms.filter(room =>
+        room.mode === mode && (entryType !== "attendance" || isAdmin || isClassInCharge(room, user))
+      );
+      const availableClassIds = new Set(availableClassrooms.map(room => room.classId));
+      const relevantClasses = classes.filter(c =>
+        (c.mode || "offline") === mode && availableClassIds.has(c.id)
+      );
       classSelect.innerHTML = relevantClasses.length 
         ? relevantClasses.map(c => `<option value="${c.id}">${c.name}</option>`).join("")
-        : `<option value="">-- No classes in this mode --</option>`;
+        : `<option value="">${entryType === "attendance" ? "-- No class-charge classrooms available --" : "-- No classes in this mode --"}</option>`;
       classSelect.disabled = relevantClasses.length === 0;
       syncClassrooms();
     };
 
     const syncClassrooms = () => {
       const classId = classSelect.value;
-      const rooms = classrooms.filter(c => c.classId === classId && c.mode === (modeSelect.value || "offline"));
+      const rooms = classrooms.filter(c =>
+        c.classId === classId &&
+        c.mode === (modeSelect.value || "offline") &&
+        (entryType !== "attendance" || isAdmin || isClassInCharge(c, user))
+      );
       crmSelect.innerHTML = rooms.length 
         ? rooms.map(c => `<option value="${c.id}" data-name="${c.name}" data-cid="${c.classId}" data-div="${c.divCode}" data-mode="${c.mode||'offline'}">${c.name}</option>`).join("")
         : `<option value="">-- No classroom --</option>`;
@@ -224,11 +290,42 @@ export const MarkEntryModule = {
         resolvedModes.map(m => `<option value="${m.name}">${m.name} (Max: ${m.max}, Pass: ${m.pass})</option>`).join("");
     };
 
-    modeSelect.onchange = syncClasses;
-    classSelect.onchange = syncClassrooms;
-    crmSelect.onchange = syncSubjects;
-    subSelect.onchange = syncNatures;
-    examSelect.onchange = syncNatures;
+    container.querySelectorAll(".entry-mode-tab").forEach(button => {
+      button.onclick = () => {
+        entryType = button.dataset.mode;
+        container.querySelectorAll(".entry-mode-tab").forEach(tab => {
+          tab.classList.toggle("btn-primary", tab === button);
+          tab.classList.toggle("btn-secondary", tab !== button);
+        });
+        const isMarksEntry = entryType === "marks";
+        subjectFilterWrap.style.display = isMarksEntry ? "" : "none";
+        natureFilterWrap.style.display = isMarksEntry ? "" : "none";
+        clearLoadedRoster();
+        syncClasses();
+      };
+    });
+
+    modeSelect.onchange = () => {
+      clearLoadedRoster();
+      syncClasses();
+    };
+    classSelect.onchange = () => {
+      clearLoadedRoster();
+      syncClassrooms();
+    };
+    crmSelect.onchange = () => {
+      clearLoadedRoster();
+      syncSubjects();
+    };
+    subSelect.onchange = () => {
+      clearLoadedRoster();
+      syncNatures();
+    };
+    examSelect.onchange = () => {
+      clearLoadedRoster();
+      syncNatures();
+    };
+    natureSelect.onchange = clearLoadedRoster;
     syncClasses();
 
     // Roster Loader
@@ -238,17 +335,25 @@ export const MarkEntryModule = {
       const crmName = crmSelect.options[crmSelect.selectedIndex]?.dataset.name;
       const classId = crmSelect.options[crmSelect.selectedIndex]?.dataset.cid;
       const crmMode = (crmSelect.options[crmSelect.selectedIndex]?.dataset.mode || modeSelect.value || "offline").toLowerCase();
-      const subjectId = subSelect.value;
-      const subjectName = subSelect.options[subSelect.selectedIndex]?.dataset.name;
+      const subjectId = entryType === "marks" ? subSelect.value : "";
+      const subjectName = entryType === "marks" ? subSelect.options[subSelect.selectedIndex]?.dataset.name : "";
       const selectedNature = natureSelect.value;
+      const selectedView = entryType;
       const sheetArea = document.getElementById("marks-sheet-area");
+      const selectedClassroom = classrooms.find(room => room.id === crmId);
+      const canEnterAttendance = isAdmin || isClassInCharge(selectedClassroom, user);
 
       if (!crmId) {
         sheetArea.innerHTML = "<p style='color:red;padding:12px;background:#fff;border-radius:6px;'>Please select a valid classroom.</p>";
         return;
       }
 
-      if (!subjectId && !isAdmin) {
+      if (selectedView === "attendance" && !canEnterAttendance) {
+        UI.toast("Attendance entry is available only for your class-charge classroom.", "error");
+        return;
+      }
+
+      if (selectedView === "marks" && !subjectId && !isAdmin) {
         sheetArea.innerHTML = "<p style='color:red;padding:12px;background:#fff;border-radius:6px;'>You do not have any allocated subjects in this classroom.</p>";
         return;
       }
@@ -291,34 +396,25 @@ export const MarkEntryModule = {
       resSnap.docs.forEach(d => { existingStudentDocs[d.data().studentId] = d.data(); });
 
       sheetArea.innerHTML = `
-        <div style="background:#fff; border:1px solid #e2e8f0; padding:12px 16px; border-radius:8px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div class="mark-entry-roster-header" style="background:#fff; border:1px solid #e2e8f0; padding:12px 16px; border-radius:8px; margin-bottom:12px;">
           <div>
-            <strong>${selectedExam.name}</strong> • <u>${subjectName || 'Attendance Overview'}</u> (${crmName})
+            <strong>${selectedExam.name}</strong> • <u>${entryType === "marks" ? subjectName || "Marks Entry" : "Exam Attendance"}</u> (${crmName})
             <span class="badge ${crmMode === 'online' ? 'badge-online' : 'badge-offline'}" style="margin-left:8px;">
               ${crmMode.toUpperCase()} (${students.length} Students)
             </span>
-            <span style="margin-left:8px; font-size:12px; color:#475569;">
+            ${entryType === "marks" && subjectId ? `<span style="margin-left:8px; font-size:12px; color:#475569;">
               [Pass Mark Threshold: <strong>${totalSubjectPass} / ${totalSubjectMax}</strong>]
-            </span>
+            </span>` : ''}
           </div>
-          <div>
-            ${isAdmin ? `
-              <div style="display:flex; gap:6px;">
-                <button type="button" class="btn-primary btn-sm roster-tab-btn" data-tab="marks">✍️ Marks Entry</button>
-                <button type="button" class="btn-secondary btn-sm roster-tab-btn" data-tab="attendance">📋 Attendance</button>
-              </div>
-            ` : `
-              <div>
-              <button type="button" class="btn-secondary btn-sm roster-tab-btn" data-tab="attendance">📋 Attendance</button>
-              <strong>Max:</strong> ${totalSubjectMax} <strong>Pass:</strong>${totalSubjectPass}
-              </div>
-            `}
+          <div class="mark-entry-roster-actions">
+            ${entryType === "marks" ? '<button type="button" class="btn-secondary btn-sm" id="bulk-excel-btn">📊 Excel Bulk Marks</button>' : ''}
           </div>
         </div>
 
         <!-- MARKS ENTRY PANEL -->
+        ${selectedView === "marks" ? `
         <div id="panel-marks-entry" class="roster-panel">
-          ${!subjectId ? `<p style="color:var(--muted);padding:16px;">Select a subject to enter marks.</p>` : `
+          ${!subjectId ? `<p style="color:var(--muted);padding:16px;">${isAdmin ? 'Select a subject to enter marks.' : 'No subject is allocated to you in this classroom.'}</p>` : `
             <div class="table-wrapper">
               <table>
                 <thead>
@@ -374,9 +470,12 @@ export const MarkEntryModule = {
             </div>
           `}
         </div>
+        ` : ''}
 
         <!-- ATTENDANCE PANEL -->
-        <div id="panel-attendance-entry" class="roster-panel" style="display:none;">
+        ${selectedView === "attendance" ? `
+        <div id="panel-attendance-entry" class="roster-panel">
+          ${canEnterAttendance ? `
             <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:12px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
               <div>
                 <strong style="color:#1e40af;">Attendance Entry for ${selectedExam.name}</strong>
@@ -450,8 +549,13 @@ export const MarkEntryModule = {
             <div style="margin-top:16px; display:flex; justify-content:flex-end;">
               <button class="btn-primary" id="save-attendance-btn">💾 Save Exam Attendance Records</button>
             </div>
-          </div>
+          ` : `<p style="padding:16px; background:#fff; border:1px solid #e2e8f0; border-radius:8px;">Attendance entry is available only for your class-charge classroom.</p>`}
+        </div>
+        ` : ''}
       `;
+
+      const bulkExcelButton = sheetArea.querySelector("#bulk-excel-btn");
+      if (bulkExcelButton) bulkExcelButton.onclick = () => openBulkExcelModal();
 
       // Live computation with mode-based threshold evaluation
       const marksPanel = sheetArea.querySelector("#panel-marks-entry");
@@ -617,18 +721,7 @@ export const MarkEntryModule = {
       }
 
       // Attendance entry is available to admins and staff for their permitted classrooms.
-        sheetArea.querySelectorAll(".roster-tab-btn").forEach(btn => {
-          btn.onclick = () => {
-            const tab = btn.dataset.tab;
-            sheetArea.querySelectorAll(".roster-tab-btn").forEach(b => {
-              b.classList.toggle("btn-primary", b === btn);
-              b.classList.toggle("btn-secondary", b !== btn);
-            });
-            sheetArea.querySelector("#panel-marks-entry").style.display = tab === "marks" ? "block" : "none";
-            sheetArea.querySelector("#panel-attendance-entry").style.display = tab === "attendance" ? "block" : "none";
-          };
-        });
-
+      if (entryType === "attendance" && canEnterAttendance) {
         const quickTotalBtn = sheetArea.querySelector("#apply-quick-total-btn");
         if (quickTotalBtn) {
           quickTotalBtn.onclick = () => {
@@ -786,10 +879,11 @@ export const MarkEntryModule = {
           }
         };
       }
+      }
     };
 
     // Bulk Excel Marks Upload Handler
-    container.querySelector("#bulk-excel-btn").onclick = async () => {
+    const openBulkExcelModal = async () => {
       const examId = examSelect.value;
       const crmId = crmSelect.value;
       const crmName = crmSelect.options[crmSelect.selectedIndex]?.dataset.name;

@@ -17,7 +17,6 @@ export const StaffModule = {
     container.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <div>
-          <h2>Staff Directory</h2>
           <p style="color:var(--text-muted);font-size:13px;">Ustadh login accounts managed directly in the <code>users</code> collection.</p>
         </div>
         <button class="btn-primary" id="add-staff-btn">+ Add Staff Member</button>
