@@ -1,4 +1,4 @@
-const CACHE_NAME = "exam-results-cache-v2.1";
+const CACHE_NAME = "exam-results-cache-v3.1";
 
 const urlsToCache = [
   "./",
