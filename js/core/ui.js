@@ -30,6 +30,16 @@ export const UI = {
         ` : ''}
       </div>
     `;
+    overlay.querySelectorAll(".modal-body label").forEach(label => {
+      const select = label.nextElementSibling;
+      if (!(select instanceof HTMLSelectElement)) return;
+      if (label.parentElement.classList.contains("modal-select-field")) return;
+
+      const field = document.createElement("div");
+      field.className = "modal-select-field";
+      label.parentElement.insertBefore(field, label);
+      field.append(label, select);
+    });
     document.body.appendChild(overlay);
 
     overlay.querySelector("#modal-close-btn").onclick = () => overlay.remove();

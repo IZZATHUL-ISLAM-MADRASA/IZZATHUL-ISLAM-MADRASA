@@ -92,8 +92,10 @@ export function getmyclassRooms(userOrId, classrooms = [], allocations = []) {
     .filter(room => {
       if (isAdmin || user.role !== "staff") return true;
 
-      const isClassTeacher = (room.classTeachers || []).some(matchesTeacher) ||
-        matchesTeacher(room.classTeacherId);
+      const isClassTeacher = (Array.isArray(room.classTeachers) ? room.classTeachers : []).some(matchesTeacher) ||
+        matchesTeacher(room.classTeacherId) ||
+        matchesTeacher(room.classTeacherUid) ||
+        matchesTeacher(room.classTeacherName);
       return isClassTeacher || assignedClassroomIds.has(room.id);
     });
 }
