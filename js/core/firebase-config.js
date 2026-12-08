@@ -31,7 +31,7 @@ export const db = initializeFirestore(app, {
 });
 
 const CACHE_PREFIX = "izzathulislammadrasa:v2";
-const CACHE_SCHEMA = 1;
+const CACHE_SCHEMA = 1.1;
 const collectionRevisionCache = new Map();
 const SENSITIVE_COLLECTIONS = new Set([
   "users",
