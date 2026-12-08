@@ -489,6 +489,7 @@
     import { SubjectsModule } from "./js/modules/subjects.js";
     import { ClassroomSubjectsModule } from "./js/modules/classroom-subjects.js";
     import { SettingsModule } from "./js/modules/settings.js";
+    import { StaffDashboardModule } from "./js/modules/staff-dashboard.js";
     import { UI } from "./js/core/ui.js";
 
     // Global modal helper for inline closing
@@ -553,6 +554,7 @@
     // Module definitions with icon mapping
     const moduleIcons = {
       "parent-dashboard": "🧒",
+      "staff-dashboard": "🏠",
       "students": "👥",
       "classrooms": "🏫",
       "classes-divisions": "🏷️️",
@@ -573,6 +575,7 @@
     };
 
     const allModules = [
+      StaffDashboardModule,
       ParentDashboardModule,
       StudentsModule,
       ClassroomsModule,
@@ -609,7 +612,7 @@
       // Close mobile sidebar on selection
       closeSidebar();
 
-      mod.render(mainView, user);
+      mod.render(mainView, user, moduleIcons);
     }
 
     // Populate sidebar navigation links
