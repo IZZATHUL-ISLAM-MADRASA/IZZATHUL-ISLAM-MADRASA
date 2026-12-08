@@ -301,7 +301,7 @@ a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer}
   <div class="modal" style="width:min(480px, 100%);">
     <button class="close-modal" data-close aria-label="Close">×</button>
     <h2>Check Exam Results</h2>
-    <p>Enter student credentials to view and download official mark sheets.</p>
+    <p>Enter student credentials to view the latest published examination results.</p>
     <form id="resultsLookupForm">
       <label for="resLookupAdm">Admission Number</label>
       <input type="text" id="resLookupAdm" placeholder="e.g. 1001" required>
@@ -445,10 +445,11 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
   msg.textContent = "Verifying...";
   try {
     const role = document.getElementById('loginRole').value;
-    const loginId = document.getElementById('loginId').value.trim();
-    const password = document.getElementById('loginPassword').value.trim();
+    const loginId = document.getElementById('loginId').value;
+    const password = document.getElementById('loginPassword').value;
 
-    await loginUser(loginId, password, role);
+    const user = await loginUser(role, loginId, password);
+    sessionStorage.setItem("izzath_user", JSON.stringify(user));
     msg.textContent = "";
     window.closeModals();
     window.location.href = "portal.html";
