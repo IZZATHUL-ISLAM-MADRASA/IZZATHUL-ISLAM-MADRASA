@@ -157,7 +157,11 @@ async function publishExamResults(exam) {
     getCachedDocs(query(collection(db, "results"), where("examId", "==", exam.id)), "results", `exam:${exam.id}`),
     getCachedDocs(collection(db, "students"), "students")
   ]);
-  const studentsById = new Map(studentsSnap.docs.map(student => [student.id, student.data()]));
+  const studentsById = new Map(
+  studentsSnap.docs
+    .filter(student => !student.data().deleted)
+    .map(student => [student.id, student.data()])
+); 
   const publishedAt = new Date().toISOString();
   const resultRecords = resultsSnap.docs
     .map(snapshot => snapshot.data())
@@ -169,11 +173,17 @@ async function publishExamResults(exam) {
 
   const rankLookup = computeClassroomRanks(resultRecords);
 
-  const publications = resultRecords.map(result => {
+  const publications = resultRecords
+  .filter(result => studentsById.has(result.studentId))
+  .map(result => {
     const student = studentsById.get(result.studentId);
-    if (!student) throw new Error(`Student record not found for admission no. ${result.admissionNo || "unknown"}.`);
-    if (!result.admissionNo || !student.dob) throw new Error(`Admission number or DOB missing for ${student.name || result.studentId}.`);
+
+    if (!result.admissionNo || !student.dob) {
+      throw new Error(`Admission number or DOB missing for ${student.name || result.studentId}.`);
+    }
+
     const rankInfo = rankLookup.get(result.studentId) || { rank: "-", maxRank: 0 };
+
     return formatPublicationDoc(result, student, exam, publishedAt, rankInfo);
   });
 
@@ -289,7 +299,7 @@ export const ExamsModule = {
           </thead>
           <tbody>
             ${exams.length === 0 ? `<tr><td colspan="5" style="text-align:center; padding:16px;">No exams created yet.</td></tr>` : ''}
-            // Inside ExamsModule.render() in the table loop:
+            
 ${exams.map(e => `
   <tr style="cursor:pointer;" class="exam-row" data-id="${e.id}">
     <td>
