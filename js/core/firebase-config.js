@@ -195,7 +195,9 @@ export async function deleteDocument(collectionName, documentId) {
 export async function softDeleteDocument(collectionName, documentId) {
   return updateDocument(collectionName, documentId, {
     isDeleted: true,
-    deletedAt: new Date().toISOString()
+    deletedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    deletedBy: getUserCacheScope()
   });
 }
 
