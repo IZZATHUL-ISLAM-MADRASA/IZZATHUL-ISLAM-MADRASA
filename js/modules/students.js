@@ -2,7 +2,7 @@ import { db } from "../core/firebase-config.js";
 import { 
   collection, doc, writeBatch, getDocs, query, where, setDoc 
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-import { getCachedDocs, setDocument, deleteDocument, commitTrackedBatch } from "../core/firebase-config.js";
+import { getCachedDocs, setDocument, softDeleteDocument, commitTrackedBatch } from "../core/firebase-config.js";
 import { getActiveAcademicYear, getNextAdmissionNumber } from "../core/db.js";
 import { createOrUpdateParent } from "../core/auth.js";
 import { dobToPassword, cleanPhone, padAdmissionNo, calculateGrade } from "../core/utils.js";
@@ -156,9 +156,12 @@ export const StudentsModule = {
       allClassrooms.filter(isClassInCharge).map(c => c.id)
     );
 
-    const rawStudents = sSnap.docs.map(d => ({ id: d.id, ...d.data() }))
-      .sort((a,b) => parseInt(a.admissionNo || 0, 10) - parseInt(b.admissionNo || 0, 10));
-
+    const rawStudents = sSnap.docs
+  .map(d => ({ id: d.id, ...d.data() }))
+  .filter(student => !student.deleted)
+  .sort((a, b) =>
+    parseInt(a.admissionNo || 0, 10) - parseInt(b.admissionNo || 0, 10)
+  );
     const allStudents = isStaff 
       ? rawStudents.filter(st => classChargeClassroomIds.has(st.classroomId))
       : rawStudents;
@@ -330,7 +333,7 @@ export const StudentsModule = {
       tbody.querySelectorAll(".del-st-btn").forEach(b => {
         b.onclick = async () => {
           if (confirm("Permanently delete this student?")) {
-            await deleteDocument("students", b.dataset.id);
+            await softDeleteDocument("students", b.dataset.id);
             UI.toast("Student removed.");
             StudentsModule.render(container, currentUser);
           }
