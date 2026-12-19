@@ -10,6 +10,7 @@ import { UI } from "../core/ui.js";
 
 const XLSX_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs";
 
+
 function parseCSV(text) {
   const rows = [];
   let row = [];
