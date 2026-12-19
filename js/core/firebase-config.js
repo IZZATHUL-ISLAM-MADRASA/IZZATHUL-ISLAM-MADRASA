@@ -142,12 +142,15 @@ export async function getCachedDocs(firestoreQuery, collectionName, queryKey = "
   }
 
   const snapshot = await getDocs(firestoreQuery);
-  const docs = snapshot.docs
-    .map(item => ({ id: item.id, data: item.data() }))
-    .filter(item => item.data.isDeleted !== true);
-  const entry = { schema: CACHE_SCHEMA, revision, docs };
-  writeLocalCache(key, entry);
-  return makeSnapshot(entry);
+
+const docs = snapshot.docs
+  .map(item => ({ id: item.id, data: item.data() }))
+  .filter(item => item.data.isDeleted !== true && item.data.deleted !== true);
+
+const entry = { schema: CACHE_SCHEMA, revision, docs };
+
+writeLocalCache(key, entry);
+return makeSnapshot(entry);
 }
 
 function addCollectionRevision(batch, collectionName) {
