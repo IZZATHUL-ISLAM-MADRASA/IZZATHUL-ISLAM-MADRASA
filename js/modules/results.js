@@ -566,7 +566,7 @@ export const ConsolidatedResultsModule = {
         <body>
           <div class="header">
             <h1>IZZATHUL ISLAM MADRASA</h1>
-            <p>Affiliated with Samastha Kerala Jam'iyyathul Ulama (Reg. No. 9016) • Bengaluru</p>
+            <p>Banashankari • Bangalore</p>
             <p style="font-size: 12px; font-weight: 700; color: #d97706; margin-top: 3px;">
               OFFICIAL CONSOLIDATED MARKS &amp; MERIT RANK LEDGER
             </p>
