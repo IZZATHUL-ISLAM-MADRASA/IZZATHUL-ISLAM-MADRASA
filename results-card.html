@@ -367,7 +367,7 @@
         <img src="assets/logo.png" alt="Logo" class="card-logo-img" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'%2306483f\'><path d=\'M12 2L2 7v10l10 5 10-5V7L12 2z\'/></svg>'" />
       </div>
       <h3>Check Examination Results</h3>
-      <p style="margin:0;">Enter student credentials to view and download the report card.</p>
+      <p style="margin:0;">Enter student credentials to view the latest published report card.</p>
     </div>
     
     <form id="direct-search-form">
@@ -400,7 +400,7 @@
       </div>
       <h2 class="card-title">IZZATHUL ISLAM MADRASA</h2>
       <p class="card-subtitle">
-        Affiliated with Samastha Kerala Jam'iyyathul Ulama (Reg. No. 9016) • Bengaluru
+        Banashankari | Bangalore
       </p>
       <div style="margin-top: 4px;">
         <span class="badge" id="card-exam-name" style="background:var(--gold-light); color:#92400e; padding:3px 10px;">
@@ -499,6 +499,14 @@
         String(date.getMonth() + 1).padStart(2, "0"),
         String(date.getDate()).padStart(2, "0")
       ].join("-");
+    }
+
+    function getPublicationTime(record) {
+      const value = record.publishedAt || record.lastUpdated;
+      if (!value) return 0;
+      const date = typeof value.toDate === "function" ? value.toDate() : new Date(value);
+      const timestamp = date.getTime();
+      return Number.isFinite(timestamp) ? timestamp : 0;
     }
 
     // Auto-hyphen masking for direct date input
@@ -600,7 +608,8 @@
 
         const resultRecords = resultSnap.docs
           .map(d => ({ id: d.id, ...d.data() }))
-          .filter(r => r.isPublished);
+          .filter(r => r.isPublished)
+          .sort((a, b) => getPublicationTime(b) - getPublicationTime(a));
 
         if (resultRecords.length === 0) {
           loadingEl.innerHTML = `
@@ -663,7 +672,7 @@
         }
 
         // Fill Student Header Data
-        document.getElementById("card-exam-name").textContent = `${resultRecord.examName || 'Terminal Examination'} — Marksheet`;
+        document.getElementById("card-exam-name").textContent = `${resultRecord.examName || 'Terminal Examination'} — Marksheet${examId ? "" : " · Latest Published"}`;
         document.getElementById("card-st-name").textContent = resultRecord.studentName || "-";
         document.getElementById("card-st-adm").textContent = admissionNumber;
         document.getElementById("card-st-class").textContent = resultRecord.classroomName || "-";
