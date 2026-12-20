@@ -78,6 +78,10 @@ function formatReportNumber(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
+function formatCsvCell(value) {
+  return `"${String(value ?? "").replace(/"/g, '""')}"`;
+}
+
 function formatOrdinalRank(rank) {
   if (!Number.isFinite(Number(rank))) return "-";
   const value = Number(rank);
@@ -1336,6 +1340,18 @@ async function renderExamWorkspace(exam, classes, divisions, subjects, natures, 
             <td class="rank-percent">${row.percentage.toFixed(1)}%</td>
           </tr>
         `)).join("");
+        const csvRows = [
+          ["Grade", "Mode", "Rank", "Name of Student", "Name of Parent / Guardian", "Total", "Percentage"],
+          ...groups.flatMap(group => group.rows.map(row => [
+            group.grade,
+            group.mode.toUpperCase(),
+            formatOrdinalRank(row.rank),
+            row.studentName,
+            row.parentName,
+            `${formatReportNumber(row.total)}/${formatReportNumber(row.max)}`,
+            `${row.percentage.toFixed(1)}%`
+          ]))
+        ];
 
         const modeLabel = selectedMode === "all" ? "All Modes" : selectedMode.toUpperCase();
         const selectedRoom = reportClassrooms.find(room => room.id === selectedClassroom);
@@ -1345,7 +1361,8 @@ async function renderExamWorkspace(exam, classes, divisions, subjects, natures, 
         const rankLabel = maxRank === null ? "All Ranks" : `Top ${maxRank} Ranks`;
 
         target.innerHTML = `
-          <div class="no-print" style="display:flex; justify-content:flex-end; margin-bottom:10px;">
+          <div class="no-print" style="display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <button type="button" class="btn-secondary" id="download-rank-report-csv-btn">⬇️ Download CSV</button>
             <button type="button" class="btn-primary" id="print-rank-report-btn">🖨️ Print / Save as PDF</button>
           </div>
           <section id="rank-list-print-area" style="page:rank-list;">
@@ -1398,6 +1415,21 @@ async function renderExamWorkspace(exam, classes, divisions, subjects, natures, 
             }
           </style>
         `;
+        target.querySelector("#download-rank-report-csv-btn").onclick = () => {
+          const csv = `\uFEFF${csvRows.map(row => row.map(formatCsvCell).join(",")).join("\r\n")}`;
+          const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+          const downloadUrl = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          const safeExamName = String(exam.name || "exam")
+            .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
+            .replace(/\s+/g, "_");
+          link.href = downloadUrl;
+          link.download = `${safeExamName}_rank_list.csv`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+        };
         target.querySelector("#print-rank-report-btn").onclick = () => window.print();
       } catch (error) {
         target.innerHTML = `<p style="padding:12px; color:#b91c1c;">Could not generate the rank list: ${escapeHtml(error.message)}</p>`;
