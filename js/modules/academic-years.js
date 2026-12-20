@@ -76,8 +76,12 @@ export const AcademicYearsModule = {
       btn.onclick = async () => {
         const id = btn.dataset.id;
         const batch = writeBatch(db);
+        const updatedAt = new Date().toISOString();
         years.forEach(y => {
-          batch.update(doc(db, "academic_years", y.id), { status: y.id === id ? "active" : "inactive" });
+          batch.update(doc(db, "academic_years", y.id), {
+            status: y.id === id ? "active" : "inactive",
+            updatedAt
+          });
         });
         await commitTrackedBatch(batch, ["academic_years"]);
         UI.toast("Active Academic Year updated!");

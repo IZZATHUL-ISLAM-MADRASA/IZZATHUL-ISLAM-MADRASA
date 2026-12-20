@@ -1,6 +1,6 @@
 import { db, getCachedDocs, setDocument, updateDocument, deleteDocument, commitTrackedBatch } from "../core/firebase-config.js";
 import { 
-  collection, doc, query, where, writeBatch 
+  collection, deleteField, doc, getDocsFromServer, query, where, writeBatch 
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { getActiveAcademicYear } from "../core/db.js";
 import { UI } from "../core/ui.js";
@@ -37,6 +37,56 @@ function getYearFromDate(dateInput) {
   return isNaN(parsedYear) ? null : parsedYear;
 }
 
+function getResultMetrics(result) {
+  let grandTotal = 0;
+  let grandMax = 0;
+  let allPassed = true;
+  let isAbsent = true;
+  let hasMarks = false;
+
+  Object.entries(result)
+    .filter(([key, value]) => key.startsWith("marks_") && value && typeof value === "object")
+    .forEach(([, subject]) => {
+      hasMarks = true;
+      const subjectAbsent = subject.isAbsent || subject.total === "AB";
+      if (!subjectAbsent) isAbsent = false;
+      grandTotal += subjectAbsent ? 0 : (parseFloat(subject.total) || 0);
+      grandMax += Number(subject.maxTotal) || 100;
+      if (!subject.isPassed) allPassed = false;
+    });
+
+  return {
+    grandTotal,
+    grandMax,
+    allPassed: hasMarks && !isAbsent && allPassed,
+    isAbsent,
+    hasMarks
+  };
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;"
+  })[character]);
+}
+
+function formatReportNumber(value) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function formatOrdinalRank(rank) {
+  if (!Number.isFinite(Number(rank))) return "-";
+  const value = Number(rank);
+  const suffix = value % 100 >= 11 && value % 100 <= 13
+    ? "th"
+    : ({ 1: "st", 2: "nd", 3: "rd" }[value % 10] || "th");
+  return `${value}${suffix}`;
+}
+
 function computeClassroomRanks(resultRecords) {
   const classroomGroups = new Map();
 
@@ -46,29 +96,7 @@ function computeClassroomRanks(resultRecords) {
       classroomGroups.set(crmId, []);
     }
 
-    let grandTotal = 0;
-    let grandMax = 0;
-    let allPassed = true;
-    let isAbsent = true;
-
-    Object.entries(res)
-      .filter(([k, v]) => k.startsWith("marks_") && v && typeof v === "object")
-      .forEach(([_, sub]) => {
-        const isAb = sub.isAbsent || sub.total === "AB";
-        if (!isAb) isAbsent = false;
-        const val = isAb ? 0 : (parseFloat(sub.total) || 0);
-        grandTotal += val;
-        grandMax += Number(sub.maxTotal) || 100;
-        if (!sub.isPassed) allPassed = false;
-      });
-
-    classroomGroups.get(crmId).push({
-      result: res,
-      grandTotal,
-      grandMax,
-      allPassed: !isAbsent && allPassed,
-      isAbsent
-    });
+    classroomGroups.get(crmId).push({ result: res, ...getResultMetrics(res) });
   });
 
   const rankLookup = new Map();
@@ -83,17 +111,17 @@ function computeClassroomRanks(resultRecords) {
     });
 
     const totalStudentsInClass = studentsInCrm.length;
-    let currentRank = 1;
+    let currentRank = 0;
+    let previousRankedTotal = null;
 
-    studentsInCrm.forEach((item, idx) => {
+    studentsInCrm.forEach(item => {
       let assignedRank = "-";
       if (item.allPassed) {
-        if (idx > 0 && item.grandTotal === studentsInCrm[idx - 1].grandTotal) {
-          assignedRank = rankLookup.get(studentsInCrm[idx - 1].result.studentId)?.rank || currentRank;
-        } else {
-          assignedRank = currentRank;
+        if (item.grandTotal !== previousRankedTotal) {
+          currentRank++;
+          previousRankedTotal = item.grandTotal;
         }
-        currentRank++;
+        assignedRank = currentRank;
       }
 
       rankLookup.set(item.result.studentId, {
@@ -106,15 +134,76 @@ function computeClassroomRanks(resultRecords) {
   return rankLookup;
 }
 
+function getSubjectIdFromMark(key, value) {
+  return value.subjectId || key.slice("marks_".length);
+}
+
+function isSubjectScheduled(exam, result, subjectId) {
+  return (exam.schedules || []).some(schedule =>
+    schedule.classroomId === result.classroomId && schedule.subjectId === subjectId
+  );
+}
+
+async function assertSchedulesHaveNoPublishedMarks(examId, schedulesToRemove) {
+  if (schedulesToRemove.length === 0) return;
+
+  const publicResults = await getDocsFromServer(query(
+    collection(db, "public_results"),
+    where("examId", "==", examId)
+  ));
+
+  const protectedSlots = schedulesToRemove.filter(schedule =>
+    publicResults.docs.some(snapshot => {
+      const result = snapshot.data();
+      if (result.classroomId && result.classroomId !== schedule.classroomId) return false;
+      const hasPublishedSubjectMark = Object.entries(result).some(([key, value]) =>
+        key.startsWith("marks_") &&
+        value &&
+        typeof value === "object" &&
+        Object.keys(value).length > 0 &&
+        getSubjectIdFromMark(key, value) === schedule.subjectId
+      );
+      if (hasPublishedSubjectMark) return true;
+
+      const legacyPrefix = `${result.admissionNo || ""}_${examId}_`;
+      const legacySubjectId = result.subjectId ||
+        (snapshot.id.startsWith(legacyPrefix) ? snapshot.id.slice(legacyPrefix.length) : "");
+      const hasLegacyMarks = result.total !== undefined ||
+        (result.modeMarks && typeof result.modeMarks === "object" && Object.keys(result.modeMarks).length > 0);
+      return legacySubjectId === schedule.subjectId && hasLegacyMarks;
+    })
+  );
+
+  if (protectedSlots.length > 0) {
+    const subjects = [...new Set(protectedSlots.map(schedule =>
+      `${schedule.classroomName || schedule.classroomId}: ${schedule.subjectName || schedule.subjectId}`
+    ))];
+    throw new Error(`Cannot delete timetable slots with marks in public results: ${subjects.join("; ")}.`);
+  }
+}
+
+function filterToScheduledMarks(exam, result) {
+  return Object.fromEntries(
+    Object.entries(result).filter(([key, value]) =>
+      !key.startsWith("marks_") ||
+      !value ||
+      typeof value !== "object" ||
+      isSubjectScheduled(exam, result, getSubjectIdFromMark(key, value))
+    )
+  );
+}
+
 function formatPublicationDoc(result, student, exam, publishedAt, rankInfo = { rank: "-", maxRank: 0 }) {
   const marks = Object.fromEntries(
     Object.entries(result)
       .filter(([key, value]) => key.startsWith("marks_") && value && typeof value === "object")
       .map(([key, value]) => {
-        const subjectId = value.subjectId || key.slice("marks_".length);
-        const schedule = (exam.schedules || []).find(item => item.subjectId === subjectId);
+        const subjectId = getSubjectIdFromMark(key, value);
+        const schedule = (exam.schedules || []).find(item =>
+          item.classroomId === result.classroomId && item.subjectId === subjectId
+        );
         const scheduledMax = (schedule?.modes || []).reduce((total, mode) => total + (Number(mode.max) || 0), 0);
-        const maxTotal = Number(value.maxTotal) || scheduledMax || 100;
+        const maxTotal = scheduledMax || Number(value.maxTotal) || 100;
         const total = value.total === "AB" ? 0 : (Number(value.total) || 0);
         
         return [key, {
@@ -147,6 +236,7 @@ function formatPublicationDoc(result, student, exam, publishedAt, rankInfo = { r
       isPublished: true,
       publishedAt,
       lastUpdated: result.lastUpdated || publishedAt,
+      updatedAt: publishedAt,
       ...marks
     }
   };
@@ -189,7 +279,10 @@ async function publishExamResults(exam) {
 
   await updateDocument("exams", exam.id, { isPublished: false });
   await commitInBatches(publications.map(publication => batch =>
-    batch.set(doc(db, "public_results", publication.id), publication.data)
+    batch.set(doc(db, "public_results", publication.id), {
+      ...publication.data,
+      createdAt: publication.data.updatedAt
+    })
   ), "public_results");
   await updateDocument("exams", exam.id, { isPublished: true, publishedAt });
   await clearPublishedResults(exam.id, publications.map(publication => publication.id));
@@ -204,41 +297,112 @@ async function updatePublishedResults(exam) {
 
   const lastPublishedAt = exam.publishedAt || "1970-01-01T00:00:00.000Z";
 
-  const [resultsSnap, studentsSnap] = await Promise.all([
+  const [resultsSnap, studentsSnap, publicResultsSnap] = await Promise.all([
     getCachedDocs(query(collection(db, "results"), where("examId", "==", exam.id)), "results", `exam:${exam.id}`),
-    getCachedDocs(collection(db, "students"), "students")
+    getCachedDocs(collection(db, "students"), "students"),
+    getCachedDocs(query(collection(db, "public_results"), where("examId", "==", exam.id)), "public_results", `exam:${exam.id}`)
   ]);
 
   const studentsById = new Map(studentsSnap.docs.map(student => [student.id, student.data()]));
+  const publicResultsById = new Map(publicResultsSnap.docs.map(result => [result.id, result.data()]));
   const newPublishedAt = new Date().toISOString();
   const allResults = resultsSnap.docs
     .map(snapshot => snapshot.data())
     .filter(result => Object.keys(result).some(key => key.startsWith("marks_")));
 
-  const rankLookup = computeClassroomRanks(allResults);
+  const rankLookup = computeClassroomRanks(allResults.map(result => filterToScheduledMarks(exam, result)));
 
   const changedResults = allResults.filter(result => {
     return Boolean(result.lastUpdated && result.lastUpdated > lastPublishedAt);
   });
 
-  if (changedResults.length === 0) {
+  const changesToPublish = new Map();
+  changedResults.forEach(result => {
+    changesToPublish.set(`${exam.id}_${result.admissionNo}`, result);
+  });
+
+  const unscheduledMarksToClear = new Map();
+  publicResultsSnap.docs.forEach(snapshot => {
+    const publicResult = snapshot.data();
+    Object.entries(publicResult)
+      .filter(([key, value]) => key.startsWith("marks_") && value && typeof value === "object")
+      .forEach(([key, value]) => {
+        const subjectId = getSubjectIdFromMark(key, value);
+        if (!isSubjectScheduled(exam, publicResult, subjectId)) {
+          if (!unscheduledMarksToClear.has(snapshot.id)) unscheduledMarksToClear.set(snapshot.id, new Set());
+          unscheduledMarksToClear.get(snapshot.id).add(key);
+        }
+      });
+  });
+
+  const verificationItems = new Set();
+  changedResults.forEach(result => {
+    Object.entries(result)
+      .filter(([key, value]) => key.startsWith("marks_") && value && typeof value === "object")
+      .forEach(([key, value]) => {
+        const subjectId = getSubjectIdFromMark(key, value);
+        if (!isSubjectScheduled(exam, result, subjectId)) {
+          const subjectName = value.subjectName || subjectId;
+          verificationItems.add(`${result.studentName || result.admissionNo || "Unknown student"} — ${subjectName}`);
+          const publicId = `${exam.id}_${result.admissionNo}`;
+          if (!unscheduledMarksToClear.has(publicId)) unscheduledMarksToClear.set(publicId, new Set());
+          unscheduledMarksToClear.get(publicId).add(key);
+        }
+      });
+  });
+
+  unscheduledMarksToClear.forEach((keys, publicId) => {
+    const publicResult = publicResultsById.get(publicId);
+    keys.forEach(key => {
+      const mark = publicResult?.[key];
+      const subjectId = mark && typeof mark === "object" ? getSubjectIdFromMark(key, mark) : key.slice("marks_".length);
+      verificationItems.add(`${publicResult?.studentName || publicResult?.admissionNo || "Unknown student"} — ${mark?.subjectName || subjectId}`);
+    });
+  });
+
+  if (changedResults.length === 0 && unscheduledMarksToClear.size === 0) {
     return 0;
   }
 
-  const publications = changedResults.map(result => {
+  if (verificationItems.size > 0) {
+    const items = [...verificationItems];
+    const preview = items.slice(0, 10).join("\n");
+    const remaining = items.length > 10 ? `\n…and ${items.length - 10} more.` : "";
+    const prompt = `The following subject marks have no matching timetable slot and will be removed from public results. Source marks will not be changed. Please verify the timetable and marks before continuing:\n\n${preview}${remaining}\n\nContinue with this update?`;
+    if (!confirm(prompt)) return null;
+  }
+
+  const publications = [...changesToPublish.entries()].map(([publicId, result]) => {
     const student = studentsById.get(result.studentId);
     if (!student) throw new Error(`Student record not found for admission no. ${result.admissionNo || "unknown"}.`);
     const rankInfo = rankLookup.get(result.studentId) || { rank: "-", maxRank: 0 };
-    return formatPublicationDoc(result, student, exam, newPublishedAt, rankInfo);
+    const publication = formatPublicationDoc(filterToScheduledMarks(exam, result), student, exam, newPublishedAt, rankInfo);
+    const deleteKeys = unscheduledMarksToClear.get(publicId) || new Set();
+    deleteKeys.forEach(key => {
+      publication.data[key] = deleteField();
+    });
+    return publication;
   });
 
   await commitInBatches(publications.map(publication => batch =>
     batch.set(doc(db, "public_results", publication.id), publication.data, { merge: true })
   ), "public_results");
 
+  const changedPublicIds = new Set(publications.map(publication => publication.id));
+  const cleanupOperations = [...unscheduledMarksToClear.entries()]
+    .filter(([publicId]) => !changedPublicIds.has(publicId))
+    .map(([publicId, keys]) => batch => {
+      const deletions = {
+        ...Object.fromEntries([...keys].map(key => [key, deleteField()])),
+        updatedAt: newPublishedAt
+      };
+      batch.update(doc(db, "public_results", publicId), deletions);
+    });
+  await commitInBatches(cleanupOperations, "public_results");
+
   await updateDocument("exams", exam.id, { publishedAt: newPublishedAt });
 
-  return publications.length;
+  return publications.length + cleanupOperations.length;
 }
 
 export const ExamsModule = {
@@ -407,6 +571,11 @@ ${exams.map(e => `
         b.textContent = "Updating...";
         try {
           const count = await updatePublishedResults(exam);
+          if (count === null) {
+            b.disabled = false;
+            b.textContent = "🔄 Update";
+            return;
+          }
           if (count === 0) {
             UI.toast("All published records are already up to date.");
           } else {
@@ -423,9 +592,16 @@ ${exams.map(e => `
 
     container.querySelectorAll(".del-exam-btn").forEach(b => {
       b.onclick = async () => {
-        if (confirm("Delete this examination session completely?")) {
-          await deleteDocument("exams", b.dataset.id);
-          ExamsModule.render(container);
+        if (confirm("Move this examination session to deleted records?")) {
+          const exam = exams.find(item => item.id === b.dataset.id);
+          try {
+            await assertSchedulesHaveNoPublishedMarks(exam.id, exam.schedules || []);
+            await clearPublishedResults(exam.id);
+            await deleteDocument("exams", exam.id);
+            ExamsModule.render(container);
+          } catch (error) {
+            UI.toast(error.message, "error");
+          }
         }
       };
     });
@@ -477,6 +653,9 @@ async function renderExamWorkspace(exam, classes, divisions, subjects, natures, 
         <button class="ws-tab-btn" data-tab="tab-marks-entry" style="padding:8px 14px; font-weight:500; border:none; background:transparent; border-bottom:2px solid transparent; color:#64748b; cursor:pointer; flex-shrink:0;">
           ✍️ Marks Entry Sheet
         </button>
+        <button class="ws-tab-btn" data-tab="tab-rank-report" style="padding:8px 14px; font-weight:500; border:none; background:transparent; border-bottom:2px solid transparent; color:#64748b; cursor:pointer; flex-shrink:0;">
+          🏆 Rank List Report
+        </button>
       </div>
 
       <div id="ws-tab-content"></div>
@@ -501,6 +680,7 @@ async function renderExamWorkspace(exam, classes, divisions, subjects, natures, 
     if (tabId === "tab-timetable") renderTimetableSubTab();
     else if (tabId === "tab-status") renderStatusSubTab();
     else if (tabId === "tab-marks-entry") renderMarksEntrySubTab();
+    else if (tabId === "tab-rank-report") renderRankReportSubTab();
   };
 
   tabBtns.forEach(btn => {
@@ -621,11 +801,17 @@ async function renderExamWorkspace(exam, classes, divisions, subjects, natures, 
       ttBody.querySelectorAll(".del-slot-btn").forEach(btn => {
         btn.onclick = async () => {
           const keyToDelete = btn.dataset.key;
-          schedules = schedules.filter(s => (s.slotKey || `${s.classroomId}_${s.subjectId}`) !== keyToDelete);
-          await updateDocument("exams", exam.id, { schedules });
-          container.querySelector("#ws-sched-count").textContent = schedules.length;
-          UI.toast("Timetable slot removed.");
-          renderTable();
+          const schedule = schedules.find(s => (s.slotKey || `${s.classroomId}_${s.subjectId}`) === keyToDelete);
+          try {
+            await assertSchedulesHaveNoPublishedMarks(exam.id, schedule ? [schedule] : []);
+            schedules = schedules.filter(s => (s.slotKey || `${s.classroomId}_${s.subjectId}`) !== keyToDelete);
+            await updateDocument("exams", exam.id, { schedules });
+            container.querySelector("#ws-sched-count").textContent = schedules.length;
+            UI.toast("Timetable slot removed.");
+            renderTable();
+          } catch (error) {
+            UI.toast(error.message, "error");
+          }
         };
       });
     };
@@ -991,6 +1177,239 @@ async function renderExamWorkspace(exam, classes, divisions, subjects, natures, 
   }
 
   // --------------------------------------------------------------------------
+  // SUB-TAB: PRINTABLE RANK LIST
+  // --------------------------------------------------------------------------
+  function renderRankReportSubTab() {
+    const reportClassrooms = [...new Set(schedules.map(schedule => schedule.classroomId))]
+      .map(classroomId => classrooms.find(room => room.id === classroomId))
+      .filter(Boolean)
+      .sort((a, b) =>
+        (Number(a.classOrder) || 0) - (Number(b.classOrder) || 0) ||
+        String(a.divCode || "").localeCompare(String(b.divCode || ""), undefined, { numeric: true })
+      );
+
+    tabContent.innerHTML = `
+      <div class="stat-card" style="padding:16px; margin-bottom:14px;">
+        <h3 style="margin:0 0 4px; font-size:17px;">Rank List Report</h3>
+        <p style="margin:0 0 12px; color:var(--text-muted); font-size:12px;">
+          Generate a printable class rank list from the current saved marks. Students without marks are omitted; only passed students receive a rank. Ties at the cutoff are included; leave Max rank blank for all ranks.
+        </p>
+        <div style="display:flex; align-items:flex-end; flex-wrap:wrap; gap:10px;">
+          <div style="flex:1; min-width:190px;">
+            <label for="rank-report-classroom">Grade / Classroom</label>
+            <select id="rank-report-classroom">
+              <option value="all">All classrooms</option>
+              ${reportClassrooms.map(room => `
+                <option value="${escapeHtml(room.id)}">
+                  ${escapeHtml([room.className || room.name, room.divCode].filter(Boolean).join(" "))}
+                </option>
+              `).join("")}
+            </select>
+          </div>
+          <div style="flex:1; min-width:150px;">
+            <label for="rank-report-mode">Mode</label>
+            <select id="rank-report-mode">
+              <option value="all">All modes</option>
+              <option value="offline">Offline</option>
+              <option value="online">Online</option>
+            </select>
+          </div>
+          <div style="width:130px; min-width:110px;">
+            <label for="rank-report-max-rank">Max rank</label>
+            <input id="rank-report-max-rank" type="number" min="1" step="1" value="3" placeholder="All ranks" />
+          </div>
+          <button type="button" class="btn-primary" id="generate-rank-report-btn">Generate Report</button>
+        </div>
+      </div>
+      <div id="rank-report-target"></div>
+    `;
+
+    const target = tabContent.querySelector("#rank-report-target");
+    tabContent.querySelector("#generate-rank-report-btn").onclick = async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.textContent = "Generating...";
+      target.innerHTML = `<p style="padding:12px;">Loading saved marks...</p>`;
+
+      try {
+        const [resultsSnap, studentsSnap] = await Promise.all([
+          getCachedDocs(
+            query(collection(db, "results"), where("examId", "==", exam.id)),
+            "results",
+            `exam:${exam.id}`
+          ),
+          getCachedDocs(collection(db, "students"), "students")
+        ]);
+        const studentsById = new Map(
+          studentsSnap.docs
+            .filter(snapshot => !snapshot.data().deleted && !snapshot.data().isDeleted)
+            .map(snapshot => [snapshot.id, { id: snapshot.id, ...snapshot.data() }])
+        );
+        const studentsByAdmissionNo = new Map(
+          [...studentsById.values()]
+            .filter(student => student.admissionNo)
+            .map(student => [String(student.admissionNo), student])
+        );
+        const resultRecords = resultsSnap.docs.map(snapshot => {
+          const result = snapshot.data();
+          const student = studentsById.get(result.studentId) ||
+            studentsByAdmissionNo.get(String(result.admissionNo || ""));
+          if (!student) return null;
+
+          return {
+            ...filterToScheduledMarks(exam, {
+              ...result,
+              studentId: result.studentId || student.id,
+              classroomId: result.classroomId || student.classroomId || ""
+            }),
+            student
+          };
+        }).filter(record => record && getResultMetrics(record).hasMarks);
+        const rankLookup = computeClassroomRanks(resultRecords);
+        const selectedClassroom = tabContent.querySelector("#rank-report-classroom").value;
+        const selectedMode = tabContent.querySelector("#rank-report-mode").value;
+        const maxRankValue = tabContent.querySelector("#rank-report-max-rank").value.trim();
+        const maxRank = maxRankValue === "" ? null : Number(maxRankValue);
+        if (maxRank !== null && (!Number.isInteger(maxRank) || maxRank < 1)) {
+          throw new Error("Max rank must be a whole number greater than zero, or left blank to include all ranks.");
+        }
+        const classroomById = new Map(classrooms.map(room => [room.id, room]));
+        const classOrderById = new Map(classes.map(item => [item.id, Number(item.order) || 0]));
+        const groupedRows = new Map();
+
+        resultRecords.forEach(result => {
+          const student = result.student;
+          const classroomId = result.classroomId || student.classroomId || "unassigned";
+          const classroom = classroomById.get(classroomId) || {};
+          const mode = String(student.mode || result.mode || classroom.mode || "offline").toLowerCase();
+          if (selectedClassroom !== "all" && selectedClassroom !== classroomId) return;
+          if (selectedMode !== "all" && selectedMode !== mode) return;
+
+          const metrics = getResultMetrics(result);
+          const rankInfo = rankLookup.get(result.studentId) || { rank: "-", maxRank: 0 };
+          if (maxRank !== null && (!Number.isFinite(Number(rankInfo.rank)) || Number(rankInfo.rank) > maxRank)) return;
+          const className = classroom.className || student.className || result.classroomName || classroom.name || "Unassigned";
+          const division = classroom.divCode || student.divCode || "";
+          const groupKey = classroomId;
+          if (!groupedRows.has(groupKey)) {
+            groupedRows.set(groupKey, {
+              classroomId,
+              classOrder: classOrderById.get(classroom.classId) || Number(classroom.classOrder) || 0,
+              grade: [className, division].filter(Boolean).join(" "),
+              mode,
+              rows: []
+            });
+          }
+          groupedRows.get(groupKey).rows.push({
+            rank: rankInfo.rank,
+            studentName: student.name || result.studentName || "Unnamed",
+            parentName: student.guardianName
+              ? `${String(student.gender || "male").toLowerCase() === "female" ? "D/O" : "S/O"} ${student.guardianName}`
+              : (student.parentName || "-"),
+            total: metrics.grandTotal,
+            max: metrics.grandMax,
+            percentage: metrics.grandMax > 0 ? (metrics.grandTotal / metrics.grandMax) * 100 : 0
+          });
+        });
+
+        const groups = [...groupedRows.values()].sort((a, b) =>
+          a.classOrder - b.classOrder ||
+          a.grade.localeCompare(b.grade, undefined, { numeric: true }) ||
+          a.mode.localeCompare(b.mode)
+        );
+        groups.forEach(group => group.rows.sort((a, b) => {
+          const rankA = Number(a.rank);
+          const rankB = Number(b.rank);
+          if (Number.isFinite(rankA) && Number.isFinite(rankB) && rankA !== rankB) return rankA - rankB;
+          if (Number.isFinite(rankA) !== Number.isFinite(rankB)) return Number.isFinite(rankA) ? -1 : 1;
+          return b.total - a.total || a.studentName.localeCompare(b.studentName);
+        }));
+
+        const reportRows = groups.flatMap(group => group.rows.map((row, index) => `
+          <tr>
+            ${index === 0 ? `<td rowspan="${group.rows.length}" class="rank-grade">${escapeHtml(group.grade)}</td>` : ""}
+            ${index === 0 ? `<td rowspan="${group.rows.length}" class="rank-mode">${escapeHtml(group.mode.toUpperCase())}</td>` : ""}
+            <td class="rank-position">${escapeHtml(formatOrdinalRank(row.rank))}</td>
+            <td class="rank-student">${escapeHtml(row.studentName)}</td>
+            <td>${escapeHtml(row.parentName)}</td>
+            <td class="rank-total">${escapeHtml(formatReportNumber(row.total))}/${escapeHtml(formatReportNumber(row.max))}</td>
+            <td class="rank-percent">${row.percentage.toFixed(1)}%</td>
+          </tr>
+        `)).join("");
+
+        const modeLabel = selectedMode === "all" ? "All Modes" : selectedMode.toUpperCase();
+        const selectedRoom = reportClassrooms.find(room => room.id === selectedClassroom);
+        const classroomLabel = selectedClassroom === "all"
+          ? "All Grades"
+          : ([selectedRoom?.className || selectedRoom?.name, selectedRoom?.divCode].filter(Boolean).join(" ") || selectedClassroom);
+        const rankLabel = maxRank === null ? "All Ranks" : `Top ${maxRank} Ranks`;
+
+        target.innerHTML = `
+          <div class="no-print" style="display:flex; justify-content:flex-end; margin-bottom:10px;">
+            <button type="button" class="btn-primary" id="print-rank-report-btn">🖨️ Print / Save as PDF</button>
+          </div>
+          <section id="rank-list-print-area" style="page:rank-list;">
+            <header class="rank-report-header">
+              <div>
+                <h2>IZZATHUL ISLAM MADRASA</h2>
+                <p>BANASHANKARI</p>
+                <h3>${escapeHtml(exam.name)} Rank List</h3>
+                <span>${escapeHtml(classroomLabel)} · ${escapeHtml(modeLabel)} · ${escapeHtml(rankLabel)}</span>
+              </div>
+              <img src="assets/logo.png" alt="Izzathul Islam Madrasa logo" />
+            </header>
+            <table class="rank-report-table">
+              <thead>
+                <tr>
+                  <th>Grade</th>
+                  <th>Mode</th>
+                  <th>Rank</th>
+                  <th>Name of Student</th>
+                  <th>Name of Parent / Guardian</th>
+                  <th>Total</th>
+                  <th>%</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${reportRows || `<tr><td colspan="7" style="text-align:center; padding:18px;">No saved marks found for this selection.</td></tr>`}
+              </tbody>
+            </table>
+            <p class="rank-report-note">Ranks are calculated within each classroom. Equal totals share the same rank.</p>
+          </section>
+          <style>
+            #rank-list-print-area { background:#fff; color:#1e293b; padding:20px; }
+            .rank-report-header { display:flex; align-items:center; justify-content:center; gap:24px; text-align:center; border-bottom:2px solid #315d8a; padding:0 0 10px; margin-bottom:10px; }
+            .rank-report-header h2, .rank-report-header h3, .rank-report-header p { margin:2px 0; }
+            .rank-report-header h2 { color:#1e4771; font-family:Georgia,serif; font-size:20px; }
+            .rank-report-header h3 { color:#1e4771; font-size:17px; font-style:italic; }
+            .rank-report-header span { color:#475569; font-size:12px; }
+            .rank-report-header img { width:76px; height:76px; object-fit:contain; }
+            .rank-report-table { width:100%; border-collapse:collapse; font-size:12px; }
+            .rank-report-table th, .rank-report-table td { border:1px solid #52769b; padding:6px; }
+            .rank-report-table th { background:#eaf1f8; color:#1e4771; }
+            .rank-report-table .rank-grade, .rank-report-table .rank-mode, .rank-report-table .rank-position, .rank-report-table .rank-total, .rank-report-table .rank-percent { text-align:center; white-space:nowrap; }
+            .rank-report-table .rank-grade, .rank-report-table .rank-mode { font-weight:700; }
+            .rank-report-table .rank-student { font-weight:600; }
+            .rank-report-note { color:#64748b; font-size:10px; margin:8px 0 0; }
+            @media print {
+              #rank-list-print-area { padding:0; }
+              .rank-report-header { break-after:avoid; }
+              .rank-report-table tr { break-inside:avoid; }
+            }
+          </style>
+        `;
+        target.querySelector("#print-rank-report-btn").onclick = () => window.print();
+      } catch (error) {
+        target.innerHTML = `<p style="padding:12px; color:#b91c1c;">Could not generate the rank list: ${escapeHtml(error.message)}</p>`;
+        UI.toast(`Could not generate rank list: ${error.message}`, "error");
+      } finally {
+        button.disabled = false;
+        button.textContent = "Generate Report";
+      }
+    };
+  }
+
+  // --------------------------------------------------------------------------
   // SUB-TAB 1: TIMETABLE WORKBENCH
   // (Form First, Scheduled List Second, Dedicated Single-Edit Modal)
   // --------------------------------------------------------------------------
@@ -1192,11 +1611,17 @@ async function renderExamWorkspace(exam, classes, divisions, subjects, natures, 
         btn.onclick = async () => {
           const keyToDelete = btn.dataset.key;
           if (confirm("Delete this scheduled subject?")) {
-            schedules = schedules.filter(s => (s.slotKey || `${s.classroomId}_${s.subjectId}`) !== keyToDelete);
-            await updateDocument("exams", exam.id, { schedules });
-            container.querySelector("#ws-sched-count").textContent = schedules.length;
-            UI.toast("Timetable slot removed.");
-            renderTable();
+            const schedule = schedules.find(s => (s.slotKey || `${s.classroomId}_${s.subjectId}`) === keyToDelete);
+            try {
+              await assertSchedulesHaveNoPublishedMarks(exam.id, schedule ? [schedule] : []);
+              schedules = schedules.filter(s => (s.slotKey || `${s.classroomId}_${s.subjectId}`) !== keyToDelete);
+              await updateDocument("exams", exam.id, { schedules });
+              container.querySelector("#ws-sched-count").textContent = schedules.length;
+              UI.toast("Timetable slot removed.");
+              renderTable();
+            } catch (error) {
+              UI.toast(error.message, "error");
+            }
           }
         };
       });
@@ -1233,12 +1658,20 @@ async function renderExamWorkspace(exam, classes, divisions, subjects, natures, 
       const selectedKeys = new Set([...ttBody.querySelectorAll(".tt-row-cb:checked")].map(cb => cb.value));
       if (selectedKeys.size === 0) return;
 
-      if (confirm(`Permanently delete ${selectedKeys.size} scheduled subject(s)?`)) {
-        schedules = schedules.filter(s => !selectedKeys.has(s.slotKey || `${s.classroomId}_${s.subjectId}`));
-        await updateDocument("exams", exam.id, { schedules });
-        container.querySelector("#ws-sched-count").textContent = schedules.length;
-        UI.toast(`Removed ${selectedKeys.size} timetable slots.`);
-        renderTable();
+      if (confirm(`Delete ${selectedKeys.size} scheduled subject(s)?`)) {
+        const selectedSchedules = schedules.filter(s =>
+          selectedKeys.has(s.slotKey || `${s.classroomId}_${s.subjectId}`)
+        );
+        try {
+          await assertSchedulesHaveNoPublishedMarks(exam.id, selectedSchedules);
+          schedules = schedules.filter(s => !selectedKeys.has(s.slotKey || `${s.classroomId}_${s.subjectId}`));
+          await updateDocument("exams", exam.id, { schedules });
+          container.querySelector("#ws-sched-count").textContent = schedules.length;
+          UI.toast(`Removed ${selectedKeys.size} timetable slots.`);
+          renderTable();
+        } catch (error) {
+          UI.toast(error.message, "error");
+        }
       }
     };
 

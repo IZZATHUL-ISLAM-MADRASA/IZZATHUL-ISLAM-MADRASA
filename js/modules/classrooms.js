@@ -77,7 +77,7 @@ export const ClassroomsModule = {
 
     container.querySelectorAll(".del-crm-btn").forEach(btn => {
       btn.onclick = async () => {
-        if (confirm("Permanently delete this classroom?")) {
+        if (confirm("Move this classroom to deleted records?")) {
           await deleteDocument("classrooms", btn.dataset.id);
           UI.toast("Classroom removed.");
           ClassroomsModule.render(container);

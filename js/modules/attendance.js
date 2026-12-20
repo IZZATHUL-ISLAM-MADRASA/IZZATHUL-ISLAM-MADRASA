@@ -13,15 +13,22 @@ export const AttendanceModule = {
     // 1. Resolve current user identity and permissions
     const user = getSessionUser() || JSON.parse(localStorage.getItem("user") || sessionStorage.getItem("user") || "{}");
 
-    // 2. Fetch classrooms and subject allocations
-    const [crmSnap, csSnap] = await Promise.all([
-      getCachedDocs(collection(db, "classrooms"), "classrooms"),
-      getCachedDocs(collection(db, "classroom_subjects"), "classroom_subjects")
-    ]);
+    // Staff attendance access is limited to class-charge classrooms.
+    const crmSnap = await getCachedDocs(collection(db, "classrooms"), "classrooms");
 
     const allClassrooms = crmSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-    const allocations = csSnap.docs.map(d => d.data());
-    const classrooms = getmyclassRooms(user, allClassrooms, allocations);
+    const classrooms = getmyclassRooms(user, allClassrooms);
+    if (user.role === "staff" && classrooms.length === 0) {
+      container.innerHTML = `
+        <div class="stat-card" role="status" style="max-width:620px; margin:0 auto; padding:24px; text-align:center;">
+          <h3>Attendance Access Not Assigned</h3>
+          <p style="color:var(--text-muted); margin-top:8px;">
+            Daily attendance is available only for your class-charge classrooms. Please contact administration if this assignment is incorrect.
+          </p>
+        </div>
+      `;
+      return;
+    }
 
     // 4. Inject Component Styles
     if (!document.getElementById("att-simple-styles")) {

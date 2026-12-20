@@ -123,6 +123,7 @@ export const PromotionModule = {
       }
 
       const batch = writeBatch(db);
+      const updatedAt = new Date().toISOString();
       toPromote.forEach(docSnap => {
         const data = docSnap.data();
         const history = data.enrollmentHistory || [];
@@ -138,7 +139,8 @@ export const PromotionModule = {
           classroomId: targetCrmId,
           classroomName: targetCrmName,
           mode: targetMode,
-          enrollmentHistory: history
+          enrollmentHistory: history,
+          updatedAt
         });
       });
 

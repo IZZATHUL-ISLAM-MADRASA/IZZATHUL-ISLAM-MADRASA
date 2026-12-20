@@ -144,6 +144,7 @@ export const ClassroomSubjectsModule = {
 
         const batch = writeBatch(db);
         let totalCreated = 0;
+        const timestamp = new Date().toISOString();
 
         // Save records separately for each matched classroom
         for (const crm of targetClassrooms) {
@@ -161,7 +162,8 @@ export const ClassroomSubjectsModule = {
               subjectCode: sub.subjectCode,
               teacherId: sub.teacherId,
               teacherName: sub.teacherName,
-              updatedAt: new Date().toISOString()
+              createdAt: timestamp,
+              updatedAt: timestamp
             });
             totalCreated++;
           }

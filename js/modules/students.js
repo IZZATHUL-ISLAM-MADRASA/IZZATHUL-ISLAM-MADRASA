@@ -1,6 +1,6 @@
 import { db } from "../core/firebase-config.js";
 import { 
-  collection, doc, writeBatch, getDocs, query, where, setDoc 
+  collection, doc, writeBatch, getDocs, query, where
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { getCachedDocs, setDocument, softDeleteDocument, commitTrackedBatch } from "../core/firebase-config.js";
 import { getActiveAcademicYear, getNextAdmissionNumber } from "../core/db.js";
@@ -9,7 +9,6 @@ import { dobToPassword, cleanPhone, padAdmissionNo, calculateGrade } from "../co
 import { UI } from "../core/ui.js";
 
 const XLSX_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs";
-
 
 function parseCSV(text) {
   const rows = [];
@@ -159,7 +158,7 @@ export const StudentsModule = {
 
     const rawStudents = sSnap.docs
   .map(d => ({ id: d.id, ...d.data() }))
-  .filter(student => !student.deleted)
+  .filter(student => !student.deleted && !student.isDeleted)
   .sort((a, b) =>
     parseInt(a.admissionNo || 0, 10) - parseInt(b.admissionNo || 0, 10)
   );
@@ -333,9 +332,9 @@ export const StudentsModule = {
 
       tbody.querySelectorAll(".del-st-btn").forEach(b => {
         b.onclick = async () => {
-          if (confirm("Permanently delete this student?")) {
+          if (confirm("Move this student to deleted records?")) {
             await softDeleteDocument("students", b.dataset.id);
-            UI.toast("Student removed.");
+            UI.toast("Student moved to deleted records.");
             StudentsModule.render(container, currentUser);
           }
         };
@@ -471,6 +470,10 @@ export const StudentsModule = {
           };
 
           const payloads = [];
+          const importedAt = new Date().toISOString();
+          const existingStudentsByAdmission = new Map(
+            allStudents.map(student => [String(student.admissionNo), student])
+          );
           for (const [idx, row] of rows.entries()) {
             if (!row.some(val => String(val).trim())) continue;
             const admissionNo = padAdmissionNo(getVal(row, "admissionNo", "admNo"));
@@ -514,7 +517,9 @@ export const StudentsModule = {
               divId: matchedCrm.divId,
               divCode: matchedCrm.divCode,
               status: "active",
-              academicYearId: activeYear ? activeYear.id : ""
+              academicYearId: activeYear ? activeYear.id : "",
+              createdAt: existingStudentsByAdmission.get(admissionNo)?.createdAt || importedAt,
+              updatedAt: importedAt
             });
           }
 
@@ -982,7 +987,7 @@ async function openStudentDetailsTabsModal(student, activeYear, isStaff, canMana
           const receiptNo = "REC" + Math.floor(100000 + Math.random() * 900000);
           const feeDocId = `fee_${student.id}_${receiptNo}`;
 
-          await setDoc(doc(db, "fees", feeDocId), {
+          await setDocument("fees", feeDocId, {
             id: feeDocId,
             receiptNo,
             studentId: student.id,

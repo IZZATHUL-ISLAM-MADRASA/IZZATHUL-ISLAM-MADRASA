@@ -45,6 +45,7 @@ function getClassroomRoster(students, classroomId) {
 }
 
 function isClassInCharge(classroom, user) {
+  console.log("Checking class in charge for user:", user, "and classroom:", classroom);
   if (!classroom || !user) return false;
 
   const identities = new Set(
@@ -221,15 +222,18 @@ export const MarkEntryModule = {
     const subjectFilterWrap = container.querySelector("#subject-filter-wrap");
     const natureFilterWrap = container.querySelector("#nature-filter-wrap");
     let entryType = "marks";
+    const classChargeClassrooms = classrooms.filter(room => isClassInCharge(room, user));
+    const getSelectableClassrooms = mode => {
+      const source = entryType === "attendance" && !isAdmin ? classChargeClassrooms : classrooms;
+      return source.filter(room => room.mode === mode);
+    };
     const clearLoadedRoster = () => {
       container.querySelector("#marks-sheet-area").innerHTML = "";
     };
 
     const syncClasses = () => {
       const mode = modeSelect.value;
-      const availableClassrooms = classrooms.filter(room =>
-        room.mode === mode && (entryType !== "attendance" || isAdmin || isClassInCharge(room, user))
-      );
+      const availableClassrooms = getSelectableClassrooms(mode);
       const availableClassIds = new Set(availableClassrooms.map(room => room.classId));
       const relevantClasses = classes.filter(c =>
         (c.mode || "offline") === mode && availableClassIds.has(c.id)
@@ -243,11 +247,8 @@ export const MarkEntryModule = {
 
     const syncClassrooms = () => {
       const classId = classSelect.value;
-      const rooms = classrooms.filter(c =>
-        c.classId === classId &&
-        c.mode === (modeSelect.value || "offline") &&
-        (entryType !== "attendance" || isAdmin || isClassInCharge(c, user))
-      );
+      const rooms = getSelectableClassrooms(modeSelect.value || "offline")
+        .filter(room => room.classId === classId);
       crmSelect.innerHTML = rooms.length 
         ? rooms.map(c => `<option value="${c.id}" data-name="${c.name}" data-cid="${c.classId}" data-div="${c.divCode}" data-mode="${c.mode||'offline'}">${c.name}</option>`).join("")
         : `<option value="">-- No classroom --</option>`;
@@ -431,6 +432,7 @@ export const MarkEntryModule = {
                   ${students.map(st => {
                     const docData = existingStudentDocs[st.id] || {};
                     const rec = docData[`marks_${subjectId}`] || { modeMarks: {}, isAbsent: false, total: 0, grade: "F", isPassed: false };
+                    console.log("Rendering student row:", st, "with record:", rec);
                     return `
                       <tr data-sid="${st.id}" data-adm="${st.admissionNo}" data-name="${st.name}">
                         <td><strong>${st.admissionNo}</strong></td>
