@@ -7,7 +7,6 @@ import {
 import {
   collection,
   doc,
-  addDoc,
   getDocFromServer,
   getDocs,
   increment,
@@ -31,8 +30,7 @@ export const db = initializeFirestore(app, {
 });
 
 const CACHE_PREFIX = "izzathulislammadrasa:v2";
-const CACHE_SCHEMA = 1.1;
-const collectionRevisionCache = new Map();
+const CACHE_SCHEMA = 1.2;
 const SENSITIVE_COLLECTIONS = new Set([
   "users",
   "students",
@@ -43,17 +41,7 @@ const SENSITIVE_COLLECTIONS = new Set([
   "audit_logs"
 ]);
 
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", event => {
-    if (event.key?.startsWith(`${CACHE_PREFIX}:revision:`)) {
-      const collectionName = event.key.slice(`${CACHE_PREFIX}:revision:`.length);
-      collectionRevisionCache.delete(collectionName);
-    }
-  });
-}
-
 function invalidateCollectionRevision(collectionName) {
-  collectionRevisionCache.delete(collectionName);
   try {
     localStorage.removeItem(`${CACHE_PREFIX}:revision:${collectionName}`);
   } catch (error) {
@@ -94,30 +82,28 @@ function writeLocalCache(key, value) {
 }
 
 async function getCollectionRevision(collectionName) {
-  if (!collectionRevisionCache.has(collectionName)) {
-    const revisionPromise = getDocFromServer(doc(db, "_app_meta", collectionName))
-      .then(snapshot => snapshot.exists() ? Number(snapshot.data().revision) || 0 : 0)
-      .catch(error => {
-        if (error.code === "unavailable" || error.code === "failed-precondition") {
-          const cached = readLocalCache(`${CACHE_PREFIX}:revision:${collectionName}`);
-          if (cached && Number.isFinite(cached.revision)) return cached.revision;
-        }
-        throw error;
-      });
-    collectionRevisionCache.set(collectionName, revisionPromise);
+  let revision;
+  try {
+    const snapshot = await getDocFromServer(doc(db, "_app_meta", collectionName));
+    revision = snapshot.exists() ? Number(snapshot.data().revision) || 0 : 0;
+  } catch (error) {
+    if (error.code !== "unavailable" && error.code !== "failed-precondition") throw error;
+    const cached = readLocalCache(`${CACHE_PREFIX}:revision:${collectionName}`);
+    if (!cached || !Number.isFinite(cached.revision)) throw error;
+    revision = cached.revision;
   }
-
-  const revision = await collectionRevisionCache.get(collectionName);
   writeLocalCache(`${CACHE_PREFIX}:revision:${collectionName}`, { revision });
   return revision;
 }
 
 function makeSnapshot(cached) {
-  const docs = cached.docs.map(item => ({
-    id: item.id,
-    data: () => item.data,
-    exists: () => true
-  }));
+  const docs = cached.docs
+    .filter(item => item.data.isDeleted !== true && item.data.deleted !== true)
+    .map(item => ({
+      id: item.id,
+      data: () => item.data,
+      exists: () => true
+    }));
   return {
     docs,
     empty: docs.length === 0,
@@ -130,27 +116,35 @@ function makeSnapshot(cached) {
 
 export async function getCachedDocs(firestoreQuery, collectionName, queryKey = "all") {
   if (SENSITIVE_COLLECTIONS.has(collectionName)) {
-    return getDocs(firestoreQuery);
+    const snapshot = await getDocs(firestoreQuery);
+    return makeSnapshot({
+      docs: snapshot.docs.map(item => ({ id: item.id, data: item.data() }))
+    });
   }
 
   const key = getCacheKey(collectionName, queryKey);
   const revision = await getCollectionRevision(collectionName);
   const cached = readLocalCache(key);
 
-  if (cached?.schema === CACHE_SCHEMA && cached.revision === revision) {
-    return makeSnapshot(cached);
+  try {
+    const snapshot = await getDocs(firestoreQuery);
+    const docs = snapshot.docs
+      .map(item => ({ id: item.id, data: item.data() }))
+      .filter(item => item.data.isDeleted !== true && item.data.deleted !== true);
+    const entry = { schema: CACHE_SCHEMA, revision, docs };
+
+    writeLocalCache(key, entry);
+    return makeSnapshot(entry);
+  } catch (error) {
+    if (
+      (error.code === "unavailable" || error.code === "failed-precondition") &&
+      cached?.schema === CACHE_SCHEMA &&
+      cached.revision === revision
+    ) {
+      return makeSnapshot(cached);
+    }
+    throw error;
   }
-
-  const snapshot = await getDocs(firestoreQuery);
-
-const docs = snapshot.docs
-  .map(item => ({ id: item.id, data: item.data() }))
-  .filter(item => item.data.isDeleted !== true && item.data.deleted !== true);
-
-const entry = { schema: CACHE_SCHEMA, revision, docs };
-
-writeLocalCache(key, entry);
-return makeSnapshot(entry);
 }
 
 function addCollectionRevision(batch, collectionName) {
@@ -163,9 +157,13 @@ function addCollectionRevision(batch, collectionName) {
 export async function setDocument(collectionName, documentId, data, options = {}) {
   const batch = writeBatch(db);
   const timestamp = new Date().toISOString();
+  const metadata = {
+    ...(!options.merge ? { createdAt: data.createdAt || timestamp } : {}),
+    updatedAt: timestamp
+  };
   batch.set(doc(db, collectionName, documentId), {
     ...data,
-    updatedAt: timestamp
+    ...metadata
   }, options);
   addCollectionRevision(batch, collectionName);
   await batch.commit();
@@ -185,11 +183,7 @@ export async function updateDocument(collectionName, documentId, data) {
 }
 
 export async function deleteDocument(collectionName, documentId) {
-  const batch = writeBatch(db);
-  batch.delete(doc(db, collectionName, documentId));
-  addCollectionRevision(batch, collectionName);
-  await batch.commit();
-  invalidateCollectionRevision(collectionName);
+  return softDeleteDocument(collectionName, documentId);
 }
 
 export async function softDeleteDocument(collectionName, documentId) {
@@ -215,6 +209,5 @@ export async function addTrackedDocument(collectionName, data) {
 }
 
 export async function addDocument(collectionName, data) {
-  const documentRef = await addDoc(collection(db, collectionName), data);
-  return documentRef.id;
+  return addTrackedDocument(collectionName, data);
 }

@@ -1,10 +1,10 @@
 import { db, getCachedDocs, setDocument, updateDocument } from "./firebase-config.js";
 import { 
-  collection, query, where, doc
+  collection, doc, query, where
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { cleanPhone } from "./utils.js";
 
-// Verify credentials directly against the Firestore `users` collection
+// Verify credentials against the Firestore `users` collection.
 export async function loginUser(role, identifier, password) {
   const usersRef = collection(db, "users");
   let q;
