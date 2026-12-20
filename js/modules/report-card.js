@@ -82,7 +82,7 @@ export const ReportCardModule = {
       <div id="report-card-print-area" style="background:#fff; padding:clamp(16px, 4vw, 32px); border:2px solid #065f46; border-radius:8px; width:100%; max-width:900px; margin:0 auto; color:#0f172a;">
         <div style="text-align:center; border-bottom:2px solid #065f46; padding-bottom:12px; margin-bottom:16px;">
           <h2 style="color:#065f46; margin:0; font-size:22px; text-transform:uppercase;">Izzathul Islam Madrasa</h2>
-          <p style="font-size:12px; color:#64748b; margin:2px 0;">Affiliated with Samastha Kerala Jam'iyyathul Ulama (Reg No. 9016) | Bengaluru</p>
+          <p style="font-size:12px; color:#64748b; margin:2px 0;">Banashankari | Bangalore</p>
           <h3 style="margin-top:6px; font-size:16px; color:#d97706;">ANNUAL PROGRESS REPORT CARD</h3>
         </div>
 
