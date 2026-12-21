@@ -1304,12 +1304,17 @@ async function renderExamWorkspace(exam, classes, divisions, subjects, natures, 
               rows: []
             });
           }
+          const parentNames = [student.fatherName, student.motherName]
+            .map(name => String(name || "").trim())
+            .filter(Boolean);
+          const parentName = parentNames.length
+            ? `${String(student.gender || "male").toLowerCase() === "female" ? "D/O" : "S/O"} ${parentNames.join(" & ")}`
+            : (student.guardianName || student.parentName || "-");
+
           groupedRows.get(groupKey).rows.push({
             rank: rankInfo.rank,
             studentName: student.name || result.studentName || "Unnamed",
-            parentName: student.guardianName
-              ? `${String(student.gender || "male").toLowerCase() === "female" ? "D/O" : "S/O"} ${student.guardianName}`
-              : (student.parentName || "-"),
+            parentName,
             total: metrics.grandTotal,
             max: metrics.grandMax,
             percentage: metrics.grandMax > 0 ? (metrics.grandTotal / metrics.grandMax) * 100 : 0

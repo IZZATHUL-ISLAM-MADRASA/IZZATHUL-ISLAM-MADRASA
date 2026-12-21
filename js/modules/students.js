@@ -420,6 +420,8 @@ export const StudentsModule = {
           class: classes[0]?.name || "Class 1",
           division: divisions[0]?.code || "A",
           mode: classes[0]?.mode || "offline",
+          fatherName: "Muhammad",
+          motherName: "Mumtaz",
           guardianName: "Muhammad",
           parentPhone: "9876543210",
           whatsappNumber: "9876543210"
@@ -484,6 +486,8 @@ export const StudentsModule = {
             const mode = getVal(row, "mode", "learningMode").toLowerCase();
             const className = getVal(row, "class", "className");
             const divCode = getVal(row, "division", "divCode").toUpperCase();
+            const fatherName = getVal(row, "fatherName", "father");
+            const motherName = getVal(row, "motherName", "mother");
             const parentPhone = cleanPhone(getVal(row, "parentPhone", "phone"));
 
             if (!admissionNo || !name || !dob || !parentPhone || !mode || !className || !divCode) {
@@ -506,7 +510,10 @@ export const StudentsModule = {
               name,
               gender,
               dob,
-              guardianName: getVal(row, "guardianName"),
+              fatherName,
+              motherName,
+              guardianName: getVal(row, "guardianName") ||
+                [fatherName, motherName].filter(Boolean).join(" & "),
               parentPhone,
               whatsappNumber: cleanPhone(getVal(row, "whatsappNumber")) || parentPhone,
               mode,
@@ -765,6 +772,8 @@ export const StudentsModule = {
         "Gender": (s.gender || "male").toUpperCase(),
         "Classroom": s.classroomName || "",
         "Mode": (s.mode || "offline").toUpperCase(),
+        "Father Name": s.fatherName || "",
+        "Mother Name": s.motherName || "",
         "Guardian": s.guardianName || "",
         "Mobile": s.parentPhone || "",
         "WhatsApp": s.whatsappNumber || "",
@@ -1323,10 +1332,21 @@ async function openStudentFormModal(existing, classrooms, classes, divisions, cu
       </div>
     </div>
 
-    <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; margin-top:8px;">
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-top:8px;">
+      <div>
+        <label>Father's Name</label>
+        <input type="text" id="st-father-name" value="${existing?.fatherName || ''}" />
+      </div>
+      <div>
+        <label>Mother's Name</label>
+        <input type="text" id="st-mother-name" value="${existing?.motherName || ''}" />
+      </div>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-top:8px;">
       <div>
         <label>Guardian Name</label>
-        <input type="text" id="st-guardian" value="${existing?.guardianName || ''}" placeholder="Father / Mother" required />
+        <input type="text" id="st-guardian" value="${existing?.guardianName || ''}" placeholder="Optional; defaults to parent names" />
       </div>
       <div>
         <label>Parent Mobile</label>
@@ -1345,7 +1365,10 @@ async function openStudentFormModal(existing, classrooms, classes, divisions, cu
     const mode = document.getElementById("st-mode").value;
     const classId = document.getElementById("st-class").value;
     const divId = document.getElementById("st-div").value;
-    const guardianName = document.getElementById("st-guardian").value.trim();
+    const fatherName = document.getElementById("st-father-name").value.trim();
+    const motherName = document.getElementById("st-mother-name").value.trim();
+    const guardianName = document.getElementById("st-guardian").value.trim() ||
+      [fatherName, motherName].filter(Boolean).join(" & ");
     const phone = cleanPhone(document.getElementById("st-phone").value);
     const whatsappNumber = cleanPhone(document.getElementById("st-wa").value) || phone;
 
@@ -1362,6 +1385,8 @@ async function openStudentFormModal(existing, classrooms, classes, divisions, cu
       name,
       gender,
       dob,
+      fatherName,
+      motherName,
       guardianName,
       parentPhone: phone,
       whatsappNumber,

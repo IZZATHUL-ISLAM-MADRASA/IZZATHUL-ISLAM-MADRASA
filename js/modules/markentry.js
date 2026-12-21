@@ -86,6 +86,20 @@ function resolveModeThresholds(natureObj, mode) {
   };
 }
 
+function getExamSchedulesForClassroom(exam, classroom, className) {
+  if (!classroom) return [];
+
+  const classroomMode = String(classroom.mode || "offline").toLowerCase();
+  return (exam?.schedules || []).filter(schedule => {
+    const matchesClassroom = schedule.classroomId
+      ? schedule.classroomId === classroom.id
+      : (schedule.classId === classroom.classId ||
+        (schedule.className && schedule.className === className));
+    const scheduleMode = String(schedule.mode || "both").toLowerCase();
+    return matchesClassroom && (scheduleMode === "both" || scheduleMode === classroomMode);
+  });
+}
+
 export const MarkEntryModule = {
   id: "mark-entry",
   title: "Marks & Exam Attendance",
@@ -227,6 +241,11 @@ export const MarkEntryModule = {
       const source = entryType === "attendance" && !isAdmin ? classChargeClassrooms : classrooms;
       return source.filter(room => room.mode === mode);
     };
+    const getSelectedClassroomSchedules = selectedExam => {
+      const classroom = classrooms.find(room => room.id === crmSelect.value);
+      const className = classes.find(item => item.id === classroom?.classId)?.name || "";
+      return getExamSchedulesForClassroom(selectedExam, classroom, className);
+    };
     const clearLoadedRoster = () => {
       container.querySelector("#marks-sheet-area").innerHTML = "";
     };
@@ -258,10 +277,25 @@ export const MarkEntryModule = {
 
     const syncSubjects = () => {
       const crmId = crmSelect.value;
-      const subjectsInCrm = allocatedSubjects.filter(cs => cs.classroomId === crmId);
+      const selectedExam = exams.find(exam => exam.id === examSelect.value);
+      const scheduledSubjects = getSelectedClassroomSchedules(selectedExam);
+      const subjectsInCrm = scheduledSubjects
+        .map(schedule => {
+          const allocation = allocations.find(item =>
+            item.classroomId === crmId && item.subjectId === schedule.subjectId
+          );
+          if (!isAdmin && !allocatedSubjects.some(item =>
+            item.classroomId === crmId && item.subjectId === schedule.subjectId
+          )) return null;
+          return {
+            subjectId: schedule.subjectId,
+            subjectName: schedule.subjectName || allocation?.subjectName || schedule.subjectId
+          };
+        })
+        .filter(Boolean);
       
       if (subjectsInCrm.length === 0) {
-        subSelect.innerHTML = `<option value="">-- No allocated subjects found --</option>`;
+        subSelect.innerHTML = `<option value="">-- No scheduled subjects found --</option>`;
         subSelect.disabled = true;
       } else {
         subSelect.innerHTML = subjectsInCrm.map(cs => `<option value="${cs.subjectId}" data-name="${cs.subjectName}">${cs.subjectName}</option>`).join("");
@@ -273,16 +307,11 @@ export const MarkEntryModule = {
     const syncNatures = () => {
       const examId = examSelect.value;
       const selectedExam = exams.find(e => e.id === examId);
-      const classId = crmSelect.options[crmSelect.selectedIndex]?.dataset.cid;
       const subjectId = subSelect.value;
       const crmMode = (crmSelect.options[crmSelect.selectedIndex]?.dataset.mode || modeSelect.value || "offline").toLowerCase();
 
-      // Find schedule matching class, subject and mode[cite: 7]
-      const sched = (selectedExam?.schedules || []).find(s => 
-        (s.classId === classId || s.className === classSelect.options[classSelect.selectedIndex]?.text) &&
-        s.subjectId === subjectId &&
-        (s.mode === "both" || s.mode === crmMode)
-      );
+      const sched = getSelectedClassroomSchedules(selectedExam)
+        .find(schedule => schedule.subjectId === subjectId);
 
       const rawModes = sched?.modes || [{ name: "Marks", max: 100, pass: crmMode === 'online' ? 40 : 35 }];
       const resolvedModes = rawModes.map(m => resolveModeThresholds(m, crmMode));
@@ -324,7 +353,7 @@ export const MarkEntryModule = {
     };
     examSelect.onchange = () => {
       clearLoadedRoster();
-      syncNatures();
+      syncSubjects();
     };
     natureSelect.onchange = clearLoadedRoster;
     syncClasses();
@@ -334,7 +363,6 @@ export const MarkEntryModule = {
       const examId = examSelect.value;
       const crmId = crmSelect.value;
       const crmName = crmSelect.options[crmSelect.selectedIndex]?.dataset.name;
-      const classId = crmSelect.options[crmSelect.selectedIndex]?.dataset.cid;
       const crmMode = (crmSelect.options[crmSelect.selectedIndex]?.dataset.mode || modeSelect.value || "offline").toLowerCase();
       const subjectId = entryType === "marks" ? subSelect.value : "";
       const subjectName = entryType === "marks" ? subSelect.options[subSelect.selectedIndex]?.dataset.name : "";
@@ -354,19 +382,15 @@ export const MarkEntryModule = {
         return;
       }
 
-      if (selectedView === "marks" && !subjectId && !isAdmin) {
-        sheetArea.innerHTML = "<p style='color:red;padding:12px;background:#fff;border-radius:6px;'>You do not have any allocated subjects in this classroom.</p>";
+      if (selectedView === "marks" && !subjectId) {
+        sheetArea.innerHTML = "<p style='color:red;padding:12px;background:#fff;border-radius:6px;'>Select a subject scheduled for this examination and classroom.</p>";
         return;
       }
 
       const selectedExam = exams.find(e => e.id === examId);
-      
-      // Look up schedule matching mode[cite: 7]
-      const sched = (selectedExam?.schedules || []).find(s => 
-        (s.classId === classId || s.className === classSelect.options[classSelect.selectedIndex]?.text) &&
-        s.subjectId === subjectId &&
-        (s.mode === "both" || s.mode === crmMode)
-      );
+      const sched = getExamSchedulesForClassroom(selectedExam, selectedClassroom,
+        classes.find(item => item.id === selectedClassroom?.classId)?.name || ""
+      ).find(schedule => schedule.subjectId === subjectId);
 
       const rawModes = sched?.modes || [{ name: "Marks", max: 100, pass: crmMode === 'online' ? 40 : 35 }];
       const allModes = rawModes.map(m => resolveModeThresholds(m, crmMode));
@@ -889,7 +913,6 @@ export const MarkEntryModule = {
       const examId = examSelect.value;
       const crmId = crmSelect.value;
       const crmName = crmSelect.options[crmSelect.selectedIndex]?.dataset.name;
-      const classId = crmSelect.options[crmSelect.selectedIndex]?.dataset.cid;
       const crmMode = (crmSelect.options[crmSelect.selectedIndex]?.dataset.mode || modeSelect.value || "offline").toLowerCase();
 
       if (!crmId) {
@@ -898,15 +921,23 @@ export const MarkEntryModule = {
       }
 
       const selectedExam = exams.find(e => e.id === examId);
-      const subjectsInCrm = allocatedSubjects.filter(cs => cs.classroomId === crmId);
-      const matchedSchedules = (selectedExam?.schedules || []).filter(s => 
-        (s.classId === classId || s.className === classSelect.options[classSelect.selectedIndex]?.text) &&
-        (s.mode === "both" || s.mode === crmMode)
-      );
-
-      const availableSubjects = subjectsInCrm.filter(cs => 
-        matchedSchedules.some(sch => sch.subjectId === cs.subjectId)
-      );
+      const selectedClassroom = classrooms.find(room => room.id === crmId);
+      const selectedClassName = classes.find(item => item.id === selectedClassroom?.classId)?.name || "";
+      const matchedSchedules = getExamSchedulesForClassroom(selectedExam, selectedClassroom, selectedClassName);
+      const subjectsInCrm = allocations.filter(cs => cs.classroomId === crmId);
+      const availableSubjects = matchedSchedules
+        .map(schedule => {
+          const allocation = subjectsInCrm.find(item => item.subjectId === schedule.subjectId);
+          if (!isAdmin && !allocatedSubjects.some(item =>
+            item.classroomId === crmId && item.subjectId === schedule.subjectId
+          )) return null;
+          return {
+            subjectId: schedule.subjectId,
+            subjectName: schedule.subjectName || allocation?.subjectName || schedule.subjectId,
+            subjectCode: allocation?.subjectCode || schedule.subjectCode || "SUB"
+          };
+        })
+        .filter(Boolean);
 
       if (availableSubjects.length === 0) {
         UI.toast("No scheduled subjects found for this classroom and mode.", "error");
